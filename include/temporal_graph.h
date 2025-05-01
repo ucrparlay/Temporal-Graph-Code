@@ -1,0 +1,4 @@
+#ifndef TEMPORAL_GRAPH_H_
+#define TEMPORAL_GRAPH_H_
+
+#endif  // TEMPORAL_GRAPH_H_

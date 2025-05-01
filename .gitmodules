@@ -1,0 +1,9 @@
+[submodule "third_party/parlaylib"]
+	path = third_party/parlaylib
+	url = git@github.com:cmuparlay/parlaylib.git
+[submodule "third_party/gflags"]
+	path = third_party/gflags
+	url = git@github.com:gflags/gflags.git
+[submodule "third_party/PAM"]
+	path = third_party/PAM
+	url = git@github.com:cmuparlay/PAM.git
