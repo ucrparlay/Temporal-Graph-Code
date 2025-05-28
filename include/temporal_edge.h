@@ -1,21 +1,22 @@
 #ifndef TEMPORAL_EDGE_H_
 #define TEMPORAL_EDGE_H_
 
-template <typename Info>
-class TemporalIntervalEdge {
-  int u;   // from
-  int v;   // to
-  int st;  // start
-  int ed;  // end
+#include <utility> // pair
+
+template <typename Info, typename TemporalInfo>
+class TemporalEdge {
+  int u;  // from
+  int v;  // to
   Info info;
+  TemporalInfo temporal_info;
 };
 
+typedef std::pair<int, int> TemporalInterval;
 template <typename Info>
-class TemporalTimestampEdge {
-  int u;   // from
-  int v;   // to
-  int ts;  // timestamp
-  Info info;
-};
+class TemporalIntervalEdge : public TemporalEdge<Info, TemporalInterval> {};
+
+typedef int Timestamp;
+template <typename Info>
+class TemporalTimestampEdge : public TemporalEdge<Info, Timestamp> {};
 
 #endif  // TEMPORAL_EDGE_H_
