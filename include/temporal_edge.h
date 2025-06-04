@@ -1,10 +1,11 @@
 #ifndef TEMPORAL_EDGE_H_
 #define TEMPORAL_EDGE_H_
 
-#include <utility> // pair
+#include <utility>  // pair
 
 template <typename Info, typename TemporalInfo>
 class TemporalEdge {
+ public:
   int u;  // from
   int v;  // to
   Info info;

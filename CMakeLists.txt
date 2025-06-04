@@ -16,6 +16,8 @@ add_subdirectory(third_party/gflags)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party/parlaylib/include)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party/PAM/include)
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/benchmark)
 
 add_compile_options(
   -g
@@ -23,8 +25,11 @@ add_compile_options(
   -march=native
 )
 
+add_subdirectory(src)
+
 add_executable(bfs benchmark/bfs.cpp)
 target_link_libraries(bfs gflags::gflags)
+target_link_libraries(bfs temporal_library)
 
 include(FetchContent)
 FetchContent_Declare(
