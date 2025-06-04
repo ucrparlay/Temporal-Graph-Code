@@ -6,12 +6,14 @@
 // Demonstrate some basic assertions.
 TEST(BFSTest, BasicAssertions) {
   typedef TemporalTimestampGraph<int> Graph;
-  Graph G(3);
+
+  parlay::sequence<Graph::Edge> edges;
   Graph::Edge e;
   e.u = 0, e.v = 1;
-  G.AddEdge(e);
+  edges.push_back(e);
   e.u = 1, e.v = 2;
-  G.AddEdge(e);
+  edges.push_back(e);
+  Graph G(3, edges);
 
   auto res = BFS(0, G);
   parlay::sequence<parlay::sequence<int>> expect {{0}, {1}, {2}};

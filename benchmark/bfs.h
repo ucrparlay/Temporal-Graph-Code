@@ -22,11 +22,8 @@ auto BFS(vertex start, const graph& G) {
     // get out edges of the frontier and flatten
     // auto out = flatten(map(frontier, [&](vertex u) { return G[u]; }));
 
-    typename graph::Query q;
     auto out = flatten(map(frontier, [&](vertex u) {
-      q.u = u;
-      q.t = 0;
-      auto adj = G.GetEdges(q);
+      auto adj = G.GetEdges(u, 0);
       return parlay::map(adj, [&](typename graph::Edge& e) { return e.v; });
     }));
 
