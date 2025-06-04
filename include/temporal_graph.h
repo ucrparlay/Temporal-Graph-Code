@@ -15,7 +15,7 @@ class TemporalGraph {
   class Edge : public TemporalEdge<EdgeInfo, EdgeTemporalInfo> {};
   class Query {
    public:
-    int u;
+    vertexType u;
     EdgeTemporalInfo t;
   };
   virtual void AddEdge(const Edge& e) = 0;
