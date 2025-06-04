@@ -13,14 +13,6 @@ class TemporalGraph {
  public:
   TemporalGraph(int n) : n(n){};
   class Edge : public TemporalEdge<EdgeInfo, EdgeTemporalInfo> {};
-  class Query {
-   public:
-    vertexType u;
-    EdgeTemporalInfo t;
-  };
-  virtual void AddEdge(const Edge& e) = 0;
-  virtual parlay::sequence<Edge> GetEdges(Query u) const = 0;
-  // virtual parlay::sequence<Edge> GetEdges(parlay::sequence<Query> u) = 0;
   virtual int size() const = 0;
 
  protected:
@@ -31,14 +23,13 @@ template <typename Info>
 class TemporalTimestampGraph : public TemporalGraph<Info, Timestamp> {
  public:
   typedef typename TemporalGraph<Info, Timestamp>::Edge Edge;
-  typedef typename TemporalGraph<Info, Timestamp>::Query Query;
   TemporalTimestampGraph(int n) : TemporalGraph<Info, Timestamp>(n){};
-  void AddEdge(const Edge& e);
-  parlay::sequence<Edge> GetEdges(Query u) const override;
-  // parlay::sequence<Edge> GetEdges(parlay::sequence<Query> u);
+  TemporalTimestampGraph(int n, const parlay::sequence<Edge>& edges);
+  parlay::sequence<Edge> GetEdges(vertexType u, Timestamp t) const;
   int size() const override;
 
  private:
+  parlay::sequence<vertexType> vertices; /* indexes into edges for CSR */
   parlay::sequence<Edge> edges;
 };
 
@@ -49,23 +40,24 @@ class TemporalTimestampGraph : public TemporalGraph<Info, Timestamp> {
 #include <parlay/primitives.h>
 
 template <typename Info>
-void TemporalTimestampGraph<Info>::AddEdge(const Edge& e) {
-  edges.push_back(e);
+TemporalTimestampGraph<Info>::TemporalTimestampGraph(
+    vertexType n, const parlay::sequence<Edge>& edges)
+    : TemporalGraph<Info, Timestamp>(n) {
+  this->edges = edges;
+  /// TODO: setup CSR
 }
 
 template <typename Info>
 parlay::sequence<typename TemporalTimestampGraph<Info>::Edge>
-TemporalTimestampGraph<Info>::GetEdges(
-    TemporalTimestampGraph<Info>::Query query) const {
-  return parlay::filter(edges, [&](Edge e) {
-    return e.u == query.u && e.temporal_info >= query.t;
-  });
+TemporalTimestampGraph<Info>::GetEdges(vertexType u, Timestamp t) const {
+  /// TODO: setup CSR
+  return parlay::filter(
+      edges, [&](Edge e) { return e.u == u && e.temporal_info >= t; });
 }
 
 template <typename Info>
 int TemporalTimestampGraph<Info>::size() const {
   return this->n;
 }
-
 
 #endif  // TEMPORAL_GRAPH_H_
