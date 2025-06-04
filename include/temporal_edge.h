@@ -3,11 +3,13 @@
 
 #include <utility>  // pair
 
+#include "types.h"
+
 template <typename Info, typename TemporalInfo>
 class TemporalEdge {
  public:
-  int u;  // from
-  int v;  // to
+  vertexType u;  // from
+  vertexType v;  // to
   Info info;
   TemporalInfo temporal_info;
 };
