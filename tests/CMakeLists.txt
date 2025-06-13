@@ -1,9 +1,10 @@
-enable_testing()
+include(GoogleTest)
 
-add_executable(run
-  bfs_test.cpp
-  hello_test.cpp
-)
+add_executable(bfs_test bfs_test.cpp)
+target_link_libraries(bfs_test temporal_library GTest::gtest_main)
+gtest_discover_tests(bfs_test)
 
-target_link_libraries(run temporal_library)
-target_link_libraries(run gmock gtest gtest_main)
+add_executable(hello_test hello_test.cpp)
+target_link_libraries(hello_test temporal_library GTest::gtest_main)
+gtest_discover_tests(hello_test)
+
