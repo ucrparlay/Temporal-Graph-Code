@@ -13,6 +13,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_subdirectory(third_party/gflags)
+add_subdirectory(third_party/googletest)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party/parlaylib/include)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party/PAM/include)
@@ -25,17 +26,12 @@ add_compile_options(
   -march=native
 )
 
-add_subdirectory(src)
+add_subdirectory(examples)
 
 add_executable(bfs benchmark/bfs.cpp)
 target_link_libraries(bfs gflags::gflags)
 target_link_libraries(bfs temporal_library)
 
-include(FetchContent)
-FetchContent_Declare(
-  googletest
-  URL https://github.com/google/googletest/archive/03597a01ee50ed33e9dfd640b249b4be3799d395.zip
-  DOWNLOAD_EXTRACT_TIMESTAMP true
-)
-FetchContent_MakeAvailable(googletest)
+enable_testing()
+
 add_subdirectory(tests)
