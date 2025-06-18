@@ -1,6 +1,9 @@
-#ifndef TEMPORAL_GRAPH_TYPES_H_
-#define TEMPORAL_GRAPH_TYPES_H_
+#ifndef TEMPORAL_TYPES_H_
+#define TEMPORAL_TYPES_H_
 
-typedef int vertexType;
+#include <cstdint>
 
-#endif  // TEMPORAL_GRAPH_TYPES_H_
+using uintV = uint32_t;
+using uintT = uint32_t;
+
+#endif  // TEMPORAL_TYPES_H_

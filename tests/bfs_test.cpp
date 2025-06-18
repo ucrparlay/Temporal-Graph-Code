@@ -16,6 +16,6 @@ TEST(BFSTest, BasicAssertions) {
   Graph G(3, edges);
 
   auto res = BFS(0, G);
-  parlay::sequence<parlay::sequence<int>> expect {{0}, {1}, {2}};
+  parlay::sequence<parlay::sequence<uintV>> expect {{0}, {1}, {2}};
   EXPECT_EQ(res, expect);
 }
