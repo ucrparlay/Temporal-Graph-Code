@@ -22,7 +22,7 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR}/benchmark)
 
 add_compile_options(
   -g
-  -O3
+  # -O3
   -march=native
 )
 
