@@ -3,6 +3,7 @@
 
 #include <set>
 
+#include "csr.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
 #include "types.h"
@@ -14,6 +15,10 @@ class TemporalEdge {
   uintV v;   // to
   Weight w;  // weight
   TemporalInfo temporal_info;
+
+  operator std::string() const {
+    return "TemporalEdge(" + std::to_string(u) + ", " + std::to_string(v) + ")";
+  }
 };
 
 using TimeInterval = std::pair<uintT, uintT>;
@@ -39,39 +44,21 @@ template <typename Weight>
 class TemporalTimestampGraph : public TemporalGraph<Weight, Timestamp> {
  public:
   using Edge = TemporalGraph<Weight, Timestamp>::Edge;
+
   TemporalTimestampGraph(uintV n) : TemporalGraph<Weight, Timestamp>(n){};
-  TemporalTimestampGraph(uintV n, const parlay::sequence<Edge>& edges);
-  parlay::sequence<Edge> GetEdges(uintV u, Timestamp t) const;
-  uintV num_vertices() const;
+  TemporalTimestampGraph(uintV n, const parlay::sequence<Edge>& edges)
+      : TemporalGraph<Weight, Timestamp>(n), csr(n, edges) {}
+
+  template <typename Predicate>
+  parlay::sequence<Edge> GetEdges(uintV u, Predicate f) const {
+    auto edges = csr.GetEdges(u);
+    return parlay::filter(edges, f);
+  }
+
+  uintV num_vertices() const { return this->n; }
 
  private:
-  parlay::sequence<uintV> vertices; /* indexes into edges for CSR */
-  parlay::sequence<Edge> edges;
+  CSR<Edge> csr;
 };
-
-/**
- * IMPL (not sure how to fix cmake)
- */
-
-template <typename Weight>
-TemporalTimestampGraph<Weight>::TemporalTimestampGraph(
-    uintV n, const parlay::sequence<Edge>& edges)
-    : TemporalGraph<Weight, Timestamp>(n) {
-  this->edges = edges;
-  /// TODO: setup CSR
-}
-
-template <typename Weight>
-parlay::sequence<typename TemporalTimestampGraph<Weight>::Edge>
-TemporalTimestampGraph<Weight>::GetEdges(uintV u, Timestamp t) const {
-  /// TODO: setup CSR
-  return parlay::filter(
-      edges, [&](Edge e) { return e.u == u && e.temporal_info >= t; });
-}
-
-template <typename Weight>
-uintV TemporalTimestampGraph<Weight>::num_vertices() const {
-  return this->n;
-}
 
 #endif  // TEMPORAL_GRAPH_H_

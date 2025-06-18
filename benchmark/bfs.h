@@ -3,9 +3,8 @@
 
 #include <atomic>
 
+#include "debug.h"
 #include "temporal_graph.h"
-
-using namespace parlay;
 
 template <typename Graph>
 auto BFS(uintV start, const Graph& G) {
@@ -21,8 +20,9 @@ auto BFS(uintV start, const Graph& G) {
     // get out edges of the frontier and flatten
     // auto out = flatten(map(frontier, [&](vertex u) { return G[u]; }));
 
-    auto out = flatten(map(frontier, [&](uintV u) {
-      auto adj = G.GetEdges(u, 0);
+    auto out = parlay::flatten(parlay::map(frontier, [&](uintV u) {
+      auto adj =
+          G.GetEdges(u, [&](const auto& e) { return e.temporal_info >= 0; });
       return parlay::map(adj, [&](Graph::Edge& e) { return e.v; });
     }));
 
