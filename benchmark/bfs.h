@@ -3,18 +3,17 @@
 
 #include <atomic>
 
-#include "../include/temporal_graph.h"
+#include "temporal_graph.h"
 
 using namespace parlay;
 
-using vertex = int;
-using graph = TemporalTimestampGraph<int>;
-auto BFS(vertex start, const graph& G) {
-  using nested_seq = parlay::sequence<parlay::sequence<vertex>>;
+template <typename Graph>
+auto BFS(uintV start, const Graph& G) {
+  using nested_seq = parlay::sequence<parlay::sequence<uintV>>;
   auto visited = parlay::tabulate<std::atomic<bool>>(
-      G.size(), [&](long i) { return (i == start) ? true : false; });
+      G.num_vertices(), [&](long i) { return (i == start) ? true : false; });
 
-  parlay::sequence<vertex> frontier(1, start);
+  parlay::sequence<uintV> frontier(1, start);
   nested_seq frontiers;
   while (frontier.size() > 0) {
     frontiers.push_back(frontier);
@@ -22,13 +21,13 @@ auto BFS(vertex start, const graph& G) {
     // get out edges of the frontier and flatten
     // auto out = flatten(map(frontier, [&](vertex u) { return G[u]; }));
 
-    auto out = flatten(map(frontier, [&](vertex u) {
+    auto out = flatten(map(frontier, [&](uintV u) {
       auto adj = G.GetEdges(u, 0);
-      return parlay::map(adj, [&](typename graph::Edge& e) { return e.v; });
+      return parlay::map(adj, [&](Graph::Edge& e) { return e.v; });
     }));
 
     // keep the v that succeed in setting the visited array
-    frontier = filter(out, [&](vertex v) {
+    frontier = filter(out, [&](uintV v) {
       bool expected = false;
       return (!visited[v]) &&
              visited[v].compare_exchange_strong(expected, true);
