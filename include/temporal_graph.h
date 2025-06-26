@@ -36,7 +36,7 @@ class TemporalGraph {
 
   uintV n;
 
-  TemporalGraph(uintV n) : n(n){};
+  TemporalGraph(uintV n) : n(n) {};
   virtual uintV num_vertices() const = 0;
 };
 
@@ -45,7 +45,7 @@ class TemporalTimestampGraph : public TemporalGraph<Weight, Timestamp> {
  public:
   using Edge = TemporalGraph<Weight, Timestamp>::Edge;
 
-  TemporalTimestampGraph(uintV n) : TemporalGraph<Weight, Timestamp>(n){};
+  TemporalTimestampGraph(uintV n) : TemporalGraph<Weight, Timestamp>(n) {};
   TemporalTimestampGraph(uintV n, const parlay::sequence<Edge>& edges)
       : TemporalGraph<Weight, Timestamp>(n), csr(n, edges) {}
 
