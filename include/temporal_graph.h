@@ -43,9 +43,10 @@ class TemporalGraph {
 template <typename Weight>
 class TemporalTimestampGraph : public TemporalGraph<Weight, Timestamp> {
  public:
-  using Edge = TemporalGraph<Weight, Timestamp>::Edge;
+  using Edge = typename TemporalGraph<Weight, Timestamp>::Edge;
 
-  TemporalTimestampGraph(uintV n) : TemporalGraph<Weight, Timestamp>(n) {};
+  explicit TemporalTimestampGraph(uintV n)
+      : TemporalGraph<Weight, Timestamp>(n) {};
   TemporalTimestampGraph(uintV n, const parlay::sequence<Edge>& edges)
       : TemporalGraph<Weight, Timestamp>(n), csr(n, edges) {}
 
@@ -55,7 +56,7 @@ class TemporalTimestampGraph : public TemporalGraph<Weight, Timestamp> {
     return parlay::filter(edges, f);
   }
 
-  uintV num_vertices() const { return this->n; }
+  uintV num_vertices() const override { return this->n; }
 
  private:
   CSR<Edge> csr;
