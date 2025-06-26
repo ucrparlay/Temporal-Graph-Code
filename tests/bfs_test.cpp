@@ -1,7 +1,8 @@
+#include "../benchmark/bfs.h"
+
 #include <gtest/gtest.h>
 
 #include "temporal_graph.h"
-#include "../benchmark/bfs.h"
 
 // Demonstrate some basic assertions.
 TEST(BFSTest, BasicAssertions) {
@@ -16,6 +17,6 @@ TEST(BFSTest, BasicAssertions) {
   Graph G(3, edges);
 
   auto res = BFS(0, G);
-  parlay::sequence<parlay::sequence<uintV>> expect {{0}, {1}, {2}};
+  parlay::sequence<parlay::sequence<uintV>> expect{{0}, {1}, {2}};
   EXPECT_EQ(res, expect);
 }
