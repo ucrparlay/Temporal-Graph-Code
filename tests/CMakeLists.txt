@@ -1,9 +1,10 @@
 include(GoogleTest)
 
-add_executable(bfs_test bfs_test.cpp)
-target_link_libraries(bfs_test temporal_library GTest::gtest_main)
-gtest_discover_tests(bfs_test)
+set(test_sources
+    bfs_test.cpp
+    hello_test.cpp
+)
 
-add_executable(hello_test hello_test.cpp)
-target_link_libraries(hello_test temporal_library GTest::gtest_main)
-gtest_discover_tests(hello_test)
+add_executable(run_tests ${test_sources})
+target_link_libraries(run_tests temporal_library GTest::gtest_main)
+gtest_discover_tests(run_tests)
