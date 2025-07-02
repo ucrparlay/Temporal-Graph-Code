@@ -29,7 +29,7 @@ class CSR {
   void Build() {
     offset.resize(n + 1);
     parlay::sort_inplace(edges, [](const Edge& a, const Edge& b) {
-      return a.u < b.u || (a.u == b.u && a.v < b.v);
+      return a.u < b.u || (a.u == b.u && a.temporal_info < b.temporal_info);
     });
     parlay::parallel_for(0, edges.size() + 1, [&](size_t i) {
       size_t l, r;
