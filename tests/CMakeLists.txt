@@ -3,6 +3,7 @@ include(GoogleTest)
 set(test_sources
     bfs_test.cpp
     hello_test.cpp
+    point_interval_pam_container_test.cpp
 )
 
 add_executable(run_tests ${test_sources})

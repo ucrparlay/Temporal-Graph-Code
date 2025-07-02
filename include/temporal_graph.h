@@ -16,18 +16,34 @@ class TemporalEdge {
   Weight w;  // weight
   TemporalInfo temporal_info;
 
-  operator std::string() const {
-    return "TemporalEdge(" + std::to_string(u) + ", " + std::to_string(v) + ")";
+  bool operator==(const TemporalEdge& other) const {
+    return u == other.u && v == other.v && w == other.w &&
+           temporal_info == other.temporal_info;
   }
 };
 
 using TimeInterval = std::pair<uintT, uintT>;
 template <typename Weight>
-class TemporalIntervalEdge : public TemporalEdge<Weight, TimeInterval> {};
+class TemporalIntervalEdge : public TemporalEdge<Weight, TimeInterval> {
+ public:
+  operator std::string() const {
+    return "TemporalIntervalEdge(" + std::to_string(this->u) + ", " +
+           std::to_string(this->v) + ", " + std::to_string(this->w) + ", [" +
+           std::to_string(this->temporal_info.first) + ", " +
+           std::to_string(this->temporal_info.second) + "])";
+  }
+};
 
 using Timestamp = uintT;
 template <typename Weight>
-class TemporalTimestampEdge : public TemporalEdge<Weight, Timestamp> {};
+class TemporalTimestampEdge : public TemporalEdge<Weight, Timestamp> {
+ public:
+  operator std::string() const {
+    return "TemporalTimestampEdge(" + std::to_string(this->u) + ", " +
+           std::to_string(this->v) + ", " + std::to_string(this->w) + ", " +
+           std::to_string(this->temporal_info) + ")";
+  }
+};
 
 template <typename Weight, typename TemporalInfo>
 class TemporalGraph {
