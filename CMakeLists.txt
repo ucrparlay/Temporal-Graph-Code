@@ -26,11 +26,8 @@ add_compile_options(
   -march=native
 )
 
+add_subdirectory(benchmark)
 add_subdirectory(examples)
-
-add_executable(bfs benchmark/bfs.cpp)
-target_link_libraries(bfs gflags::gflags)
-target_link_libraries(bfs temporal_library)
 
 enable_testing()
 
