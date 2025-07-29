@@ -6,16 +6,18 @@
 mkdir -p build
 cd build
 
-if [ $1 == "memcheck" ]
+if [ "$1" == "memcheck" ]
 then
+    echo "using gcc"
     CC=gcc CXX=g++ cmake ..
 else
+    echo "using clang"
     CC=clang CXX=clang++ cmake ..
 fi
 
 make all -j $(nproc)
 
-if [ $1 == "memcheck" ]
+if [ "$1" == "memcheck" ]
 then
     valgrind --leak-check=full ./tests/run_tests
 else
