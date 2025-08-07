@@ -42,6 +42,8 @@ class CSR {
       } else if (edges[i].u != edges[i - 1].u) {
         l = edges[i - 1].u + 1;
         r = edges[i].u + 1;
+      } else {
+        return;
       }
       parlay::parallel_for(l, r, [&](size_t j) { offset[j] = i; });
     });
