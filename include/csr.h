@@ -32,7 +32,7 @@ class CSR {
       return a.u < b.u || (a.u == b.u && a.temporal_info < b.temporal_info);
     });
     parlay::parallel_for(0, edges.size() + 1, [&](size_t i) {
-      size_t l, r;
+      size_t l = 0, r = 0;
       if (i == edges.size()) {
         l = edges[i - 1].u + 1;
         r = n + 1;
