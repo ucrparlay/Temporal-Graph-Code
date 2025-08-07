@@ -82,8 +82,8 @@ parlay::sequence<TemporalTimestampEdge<W>> RandomTemporalTimestampEdges(
   parlay::parallel_for(0, m, [&](size_t i) {
     uintV u = parlay::hash32(seed * mul + i * 4) % n;
     uintV v = parlay::hash32(seed * mul + i * 4 + 1) % n;
-    uintV w = parlay::hash32(seed * mul + i * 4 + 2) % MAX_WEIGHT;
-    uintV t = parlay::hash32(seed * mul + i * 4 + 3) % MAX_TIME;
+    W w = parlay::hash32(seed * mul + i * 4 + 2) % MAX_WEIGHT;
+    uintT t = parlay::hash32(seed * mul + i * 4 + 3) % MAX_TIME;
     edgelist[i] = {u, v, w, t};
   });
   return edgelist;
