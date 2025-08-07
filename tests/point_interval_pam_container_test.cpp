@@ -1,7 +1,9 @@
 #include "point_interval_pam_container.h"
 
+#include <gtest/gtest.h>
+
 #include "debug.h"
-#include "gtest/gtest.h"
+#include "temporal_graph.h"
 
 TEST(PointIntervalPamContainerTest, BasicFunctionality) {
   using W = int;
@@ -17,4 +19,18 @@ TEST(PointIntervalPamContainerTest, BasicFunctionality) {
   EXPECT_EQ(t.size(), 2);
   EXPECT_EQ(t[0], Edge({0, 1, 10, 5}));
   EXPECT_EQ(t[1], Edge({0, 2, 20, 15}));
+}
+
+TEST(PointIntervalPamContainerTest, CompareCSR) {
+  using W = int;
+  int n = 100, m = 500;
+  parlay::sequence<TemporalTimestampEdge<W>> E =
+      RandomTemporalTimestampEdges<W>(n, m);
+  TemporalTimestampGraph<W> csr(n, E);
+  PointIntervalPamContainer<W> pam(n);
+  pam = pam.BatchInsert(E);
+  ASSERT_EQ(E.size(), m);
+  for (int i = 0; i < n; ++i) {
+    ASSERT_EQ(pam.GetEdges(i), csr.GetEdges(i));
+  }
 }
