@@ -1,5 +1,7 @@
 #!/bin/bash
 
+set -e # exit on first failure
+
 # run as `./run_tests.sh`          for default (clang)
 # run as `./run_tests.sh memcheck` for memcheck (use g++ for to -gdwarfv4)
 

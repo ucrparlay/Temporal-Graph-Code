@@ -2,6 +2,7 @@
 #define CSR_H_
 
 #include "debug.h"
+#include "parlay/io.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
 #include "types.h"
@@ -9,11 +10,14 @@
 template <typename Edge>
 class CSR {
  public:
+  CSR() : n(0) {}
   CSR(uintV n, const parlay::sequence<Edge>& edges) : n(n), edges(edges) {
     Build();
     // debug(offset);
     // debug(edges);
   }
+
+  const uintV m() const { return edges.size(); }
 
   parlay::sequence<Edge> GetEdges(uintV u) const {
     parlay::sequence<Edge> res(offset[u + 1] - offset[u]);
@@ -21,8 +25,61 @@ class CSR {
     return res;
   }
 
+  void ReadFromPbbsFile(const std::string& filename) {
+    const auto chars = parlay::chars_from_file(filename);
+    ReadFromPbbs(chars);
+  }
+
+  /**
+   * Parses a char sequence (parlay::chars). Use ReadFromPbbsFile with filename.
+   * This only sets u,v values of an edge.
+   * TemporalInfo is left uninitialized.
+   *
+   * Separated out for testing purposes.
+   *
+   * @param chars input
+   *
+   * Based on
+   * https://github.com/ucrparlay/PASGAL/blob/d6019ea01edd50e8f88acf0c13ba19566f7e36e7/src/graph.h#L112-L161
+   */
+  void ReadFromPbbs(const parlay::chars& chars) {
+    auto tokens_seq = tokens(chars);
+    auto header = tokens_seq[0];
+    size_t N = n = chars_to_ulong_long(tokens_seq[1]);
+    size_t M = chars_to_ulong_long(tokens_seq[2]);
+
+    bool weighted_input;
+    if (header == parlay::to_chars("WeightedAdjacencyGraph")) {
+      weighted_input = true;
+      assert(tokens_seq.size() == N + M + M + 3);
+    } else if (header == parlay::to_chars("AdjacencyGraph")) {
+      weighted_input = false;
+      assert(tokens_seq.size() == N + M + 3);
+    } else {
+      std::cerr << "Unrecognized header" << std::endl;
+      abort();
+    }
+
+    offset = decltype(offset)(N + 1, 0);
+    edges = decltype(edges)(M);
+    parlay::parallel_for(0, N, [&](size_t i) {
+      offset[i] = parlay::internal::chars_to_int_t<uintV>(
+          make_slice(tokens_seq[i + 3]));
+    });
+    offset[N] = M;
+    parlay::parallel_for(0, M, [&](size_t i) {
+      edges[i].v = parlay::internal::chars_to_int_t<uintV>(
+          make_slice(tokens_seq[i + N + 3]));
+    });
+    parlay::parallel_for(0, N, [&](size_t i) {
+      parlay::parallel_for(offset[i], offset[i + 1],
+                           [&](size_t j) { edges[j].u = i; });
+    });
+  }
+
+  uintV n;  // TODO: move to private: with _ suffix for private member vars
+
  private:
-  uintV n;
   parlay::sequence<uintV> offset;
   parlay::sequence<Edge> edges;
 
