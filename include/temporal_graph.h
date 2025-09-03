@@ -26,6 +26,7 @@ class TemporalGraph {
 
   TemporalGraph(uintV n) : n(n) {};
   virtual uintV num_vertices() const = 0;
+  virtual uintV num_edges() const = 0;
 };
 
 template <typename Weight>
@@ -35,10 +36,18 @@ class TemporalTimestampGraph : public TemporalGraph<Weight, Timestamp> {
 
   explicit TemporalTimestampGraph(uintV n)
       : TemporalGraph<Weight, Timestamp>(n) {};
-  TemporalTimestampGraph(uintV n, const parlay::sequence<Edge>& edges)
+  explicit TemporalTimestampGraph(uintV n, const parlay::sequence<Edge>& edges)
       : TemporalGraph<Weight, Timestamp>(n), csr(n, edges) {}
+  explicit TemporalTimestampGraph(const std::string& filename)
+      : TemporalGraph<Weight, Timestamp>(0) {
+    ReadFromPbbsFile(filename);
+  }
 
   parlay::sequence<Edge> GetEdges(uintV u) const { return csr.GetEdges(u); }
+
+  void ReadFromPbbsFile(const std::string& filename) {
+    csr.ReadFromPbbsFile(filename);
+  }
 
   // TODO: remove (just filter out what you want)
   template <typename Predicate>
@@ -48,6 +57,7 @@ class TemporalTimestampGraph : public TemporalGraph<Weight, Timestamp> {
   }
 
   uintV num_vertices() const override { return this->n; }
+  uintV num_edges() const override { return csr.m(); }
 
  private:
   CSR<Weight, Timestamp> csr;
