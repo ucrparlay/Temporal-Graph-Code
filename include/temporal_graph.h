@@ -56,7 +56,7 @@ class TemporalTimestampGraph : public TemporalGraph<Weight, Timestamp> {
     return parlay::filter(edges, f);
   }
 
-  uintV num_vertices() const override { return this->n; }
+  uintV num_vertices() const override { return csr.n; }
   uintV num_edges() const override { return csr.m(); }
 
  private:
