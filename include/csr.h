@@ -78,6 +78,19 @@ class CSR {
       parlay::parallel_for(offset[i], offset[i + 1],
                            [&](size_t j) { edges[j].u = i; });
     });
+    if (weighted_input) {
+      parlay::parallel_for(0, M, [&](size_t i) {
+        if constexpr (std::is_integral_v<WeightType>) {
+          edges[i].w = parlay::internal::chars_to_int_t<uintV>(
+              make_slice(tokens_seq[i + N + M + 3]));
+        } else if constexpr (std::is_floating_point_v<WeightType>) {
+          edges[i].w = parlay::chars_to_double(tokens_seq[i + N + M + 3]);
+        } else {
+          std::cerr << "Error: WeightType is not arithmetic" << std::endl;
+          abort();
+        }
+      });
+    }
   }
 
   uintV n;  // TODO: move to private: with _ suffix for private member vars
