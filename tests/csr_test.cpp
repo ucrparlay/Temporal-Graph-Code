@@ -27,7 +27,7 @@ TEST(TimestampCSR, ReadPbbsAdjacencyGraph) {
       "4\n3\n"        // N=4 M=3
       "0\n3\n3\n3\n"  // only node 0 has 3 edges
       "1\n2\n3");     // node 0 is connected to 1, 2, 3
-  CSR<Edge> csr;
+  CSR<W, Timestamp> csr;
   csr.ReadFromPbbs(chars);
   ASSERT_EQ(csr.n, 4);
   ASSERT_EQ(csr.m(), 3);
