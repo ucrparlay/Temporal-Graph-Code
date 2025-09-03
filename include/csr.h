@@ -5,11 +5,14 @@
 #include "parlay/io.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
+#include "temporal_edge.h"
 #include "types.h"
 
-template <typename Edge>
+template <typename WeightType, typename TemporalType>
 class CSR {
  public:
+  using Edge = TemporalEdge<WeightType, TemporalType>;
+
   CSR() : n(0) {}
   CSR(uintV n, const parlay::sequence<Edge>& edges) : n(n), edges(edges) {
     Build();

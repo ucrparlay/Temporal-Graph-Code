@@ -6,27 +6,8 @@
 #include "csr.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
+#include "temporal_edge.h"
 #include "types.h"
-
-template <typename Weight, typename TemporalInfo>
-class TemporalEdge {
- public:
-  uintV u;   // from
-  uintV v;   // to
-  Weight w;  // weight
-  TemporalInfo temporal_info;
-
-  bool operator==(const TemporalEdge& other) const {
-    return u == other.u && v == other.v && w == other.w &&
-           temporal_info == other.temporal_info;
-  }
-
-  operator std::string() const {
-    return "TemporalTimestampEdge(" + std::to_string(this->u) + ", " +
-           std::to_string(this->v) + ", " + std::to_string(this->w) + ", " +
-           std::to_string(this->temporal_info) + ")";
-  }
-};
 
 using TimeInterval = std::pair<uintT, uintT>;
 template <typename Weight>
@@ -69,7 +50,7 @@ class TemporalTimestampGraph : public TemporalGraph<Weight, Timestamp> {
   uintV num_vertices() const override { return this->n; }
 
  private:
-  CSR<Edge> csr;
+  CSR<Weight, Timestamp> csr;
 };
 
 template <typename W>
