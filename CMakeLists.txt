@@ -24,6 +24,11 @@ add_compile_options(
   -g
   # -O3
   -march=native
+  -pthread
+)
+
+add_link_options(
+  -pthread
 )
 
 add_subdirectory(benchmark)
