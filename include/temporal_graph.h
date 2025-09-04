@@ -6,27 +6,8 @@
 #include "csr.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
+#include "temporal_edge.h"
 #include "types.h"
-
-template <typename Weight, typename TemporalInfo>
-class TemporalEdge {
- public:
-  uintV u;   // from
-  uintV v;   // to
-  Weight w;  // weight
-  TemporalInfo temporal_info;
-
-  bool operator==(const TemporalEdge& other) const {
-    return u == other.u && v == other.v && w == other.w &&
-           temporal_info == other.temporal_info;
-  }
-
-  operator std::string() const {
-    return "TemporalTimestampEdge(" + std::to_string(this->u) + ", " +
-           std::to_string(this->v) + ", " + std::to_string(this->w) + ", " +
-           std::to_string(this->temporal_info) + ")";
-  }
-};
 
 using TimeInterval = std::pair<uintT, uintT>;
 template <typename Weight>
@@ -45,6 +26,7 @@ class TemporalGraph {
 
   TemporalGraph(uintV n) : n(n) {};
   virtual uintV num_vertices() const = 0;
+  virtual uintV num_edges() const = 0;
 };
 
 template <typename Weight>
@@ -54,10 +36,18 @@ class TemporalTimestampGraph : public TemporalGraph<Weight, Timestamp> {
 
   explicit TemporalTimestampGraph(uintV n)
       : TemporalGraph<Weight, Timestamp>(n) {};
-  TemporalTimestampGraph(uintV n, const parlay::sequence<Edge>& edges)
+  explicit TemporalTimestampGraph(uintV n, const parlay::sequence<Edge>& edges)
       : TemporalGraph<Weight, Timestamp>(n), csr(n, edges) {}
+  explicit TemporalTimestampGraph(const std::string& filename)
+      : TemporalGraph<Weight, Timestamp>(0) {
+    ReadFromPbbsFile(filename);
+  }
 
   parlay::sequence<Edge> GetEdges(uintV u) const { return csr.GetEdges(u); }
+
+  void ReadFromPbbsFile(const std::string& filename) {
+    csr.ReadFromPbbsFile(filename);
+  }
 
   // TODO: remove (just filter out what you want)
   template <typename Predicate>
@@ -66,10 +56,11 @@ class TemporalTimestampGraph : public TemporalGraph<Weight, Timestamp> {
     return parlay::filter(edges, f);
   }
 
-  uintV num_vertices() const override { return this->n; }
+  uintV num_vertices() const override { return csr.n; }
+  uintV num_edges() const override { return csr.m(); }
 
  private:
-  CSR<Edge> csr;
+  CSR<Weight, Timestamp> csr;
 };
 
 template <typename W>
