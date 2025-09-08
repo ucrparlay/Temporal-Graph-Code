@@ -21,5 +21,5 @@ make
 ## Run Tests
 
 ```sh
-(cd build && cmake .. && make all -j $(nproc) && ./tests/run)
+(cd build && cmake .. && make all -j $(nproc) && ./tests/run_tests)
 ```
