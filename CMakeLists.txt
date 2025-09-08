@@ -8,11 +8,15 @@ project(
   LANGUAGES CXX
 )
 
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_subdirectory(third_party/gflags)
+
+# Set C++ standard for GoogleTest before adding it
+set(CMAKE_CXX_STANDARD 17 CACHE STRING "C++ standard for GoogleTest")
+set(CMAKE_CXX_STANDARD_REQUIRED ON CACHE BOOL "Require C++17 for GoogleTest")
 add_subdirectory(third_party/googletest)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party/parlaylib/include)
