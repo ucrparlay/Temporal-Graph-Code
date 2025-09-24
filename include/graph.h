@@ -595,7 +595,7 @@ parlay::sequence<TemporalEdge<int, uintT>> read_temporal_graph_from_pbbs(
   parlay::sequence<TemporalEdge<int, uintT>> temporal_edges(m);
   size_t edge_idx = 0;
 
-  for (size_t u = 0; u < n; u++) {
+  for (uintV u = 0; u < n; u++) {
     for (size_t i = G.offsets[u]; i < G.offsets[u + 1]; i++) {
       uintT timestamp;
       ifs >> timestamp;

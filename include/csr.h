@@ -20,7 +20,7 @@ class CSR {
     // debug(edges);
   }
 
-  const uintV m() const { return edges.size(); }
+  uintV m() const { return edges.size(); }
 
   parlay::sequence<Edge> GetEdges(uintV u) const {
     parlay::sequence<Edge> res(offset[u + 1] - offset[u]);
