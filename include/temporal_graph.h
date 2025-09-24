@@ -56,6 +56,8 @@ class TemporalTimestampGraph : public TemporalGraph<Weight, Timestamp> {
     return parlay::filter(edges, f);
   }
 
+  // parlay::slice<typename It, typename S>
+
   uintV num_vertices() const override { return csr.n; }
   uintV num_edges() const override { return csr.m(); }
 
@@ -78,6 +80,24 @@ parlay::sequence<TemporalTimestampEdge<W>> RandomTemporalTimestampEdges(
     edgelist[i] = {u, v, w, t};
   });
   return edgelist;
+}
+
+template <typename T = int>
+std::pair<uintV, parlay::sequence<TemporalEdge<int, uintT>>>
+ReadTemporalGraphFromTxt(const std::string& filename) {
+  std::ifstream ifs(filename);
+  uintV u, v;
+  uintT timestamp;
+  parlay::sequence<TemporalEdge<int, uintT>> edges;
+  uintV n = 0;
+  while (ifs >> u >> v >> timestamp) {
+    edges.push_back({u, v, 1, timestamp});
+    n = std::max(n, std::max(u, v) + 1);
+  }
+  parlay::sort_inplace(edges, [](const auto& a, const auto& b) {
+    return a.temporal_info < b.temporal_info;
+  });
+  return std::make_pair(n, edges);
 }
 
 #endif  // TEMPORAL_GRAPH_H_
