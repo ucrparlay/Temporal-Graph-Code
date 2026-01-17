@@ -1,83 +1,33 @@
 #include "kcore.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <limits>
 #include <queue>
 #include <vector>
 
-#include "graph.h"
+#include "include/graph.h"
+#include "include/temporal_graph.h"
 #include "parlay/internal/get_time.h"
 #include "parlay/sequence.h"
-#include "utils.h"
 
 using namespace std;
 using namespace parlay;
 
-constexpr int NUM_ROUND = 5;
+constexpr int NUM_ROUND = 3;
 
-template <class Graph, class NodeId = typename Graph::NodeId>
-void pal_verifier(const Graph& G, const sequence<NodeId>& act_core) {
-  size_t n = G.n;
-  size_t num_buckets = 16;
-  auto buckets = sequence<hashbag<NodeId>>(num_buckets, hashbag<NodeId>(n));
-  auto frontier = sequence<NodeId>::uninitialized(n);
-  auto exp_core = sequence<NodeId>::uninitialized(n);
-  parallel_for(
-      0, n, [&](size_t i) { exp_core[i] = G.offsets[i + 1] - G.offsets[i]; });
-  NodeId max_deg = reduce(make_slice(exp_core), maxm<NodeId>());
-  NodeId max_core = 0;
-
-  for (NodeId k = 0; k <= max_deg; k += num_buckets) {
-    max_deg = 0;
-    parallel_for(0, n, [&](size_t i) {
-      write_max(&max_deg, exp_core[i]);
-      if (exp_core[i] >= k && exp_core[i] < k + num_buckets) {
-        buckets[exp_core[i] - k].insert(i);
-      }
-    });
-    if (max_deg < k) {
-      break;
-    }
-    for (NodeId i = 0; i < num_buckets; i++) {
-      auto size = buckets[i].pack_into(make_slice(frontier));
-      while (size) {
-        parallel_for(0, size, [&](size_t j) {
-          auto u = frontier[j];
-          if (exp_core[u] == k + i) {
-            write_max(&max_core, k + i);
-            parallel_for(G.offsets[u], G.offsets[u + 1], [&](size_t es) {
-              auto v = G.edges[es].v;
-              if (exp_core[v] > k + i) {
-                auto [id, succeed] =
-                    fetch_and_add_bounded(&exp_core[v], -1, k + i);
-                id--;
-                if (succeed && id + 1 > k + i && id < k + num_buckets) {
-                  buckets[id - k].insert(v);
-                }
-              }
-            });
-          }
-        });
-        size = buckets[i].pack_into(make_slice(frontier));
-      }
-    }
-  }
-  for (size_t i = 0; i < n; i++) {
-    if (exp_core[i] != act_core[i]) {
-      printf("exp_core[%zu]: %u while act_core[%zu]: %u\n", i, exp_core[i], i,
-             act_core[i]);
-    }
-    assert(exp_core[i] == act_core[i]);
-  }
-}
-
-template <class Graph, class NodeId = typename Graph::NodeId>
-void verifier(const Graph& G, const sequence<NodeId>& act_core) {
+template <class TemporalGraph, class NodeId = uintV>
+void verifier(const TemporalGraph& G, uintT start_time, uintT end_time,
+              const sequence<NodeId>& act_core) {
   internal::timer t;
-  size_t n = G.n;
+  size_t n = G.num_vertices();
   sequence<NodeId> exp_core(n);
   sequence<sequence<NodeId>> buckets(n + 1);
   for (size_t i = 0; i < n; i++) {
-    exp_core[i] = G.offsets[i + 1] - G.offsets[i];
+    auto edges = G.GetEdges(i, [&](const auto& e) {
+      return e.temporal_info >= start_time && e.temporal_info <= end_time;
+    });
+    exp_core[i] = edges.size();
     buckets[exp_core[i]].push_back(i);
   }
   NodeId max_core = 0;
@@ -86,8 +36,11 @@ void verifier(const Graph& G, const sequence<NodeId>& act_core) {
       auto u = buckets[i][_];
       if (exp_core[u] == i) {
         max_core = max(max_core, i);
-        for (size_t j = G.offsets[u]; j < G.offsets[u + 1]; j++) {
-          NodeId v = G.edges[j].v;
+        auto edges = G.GetEdges(u, [&](const auto& e) {
+          return e.temporal_info >= start_time && e.temporal_info <= end_time;
+        });
+        for (const auto& edge : edges) {
+          NodeId v = edge.v;
           if (exp_core[v] > i) {
             exp_core[v]--;
             buckets[exp_core[v]].push_back(v);
@@ -112,9 +65,10 @@ void verifier(const Graph& G, const sequence<NodeId>& act_core) {
 }
 
 template <class Algo, class Graph>
-void run(Algo& algo, const Graph& G, bool verify) {
+void run(Algo& algo, const Graph& G, uintT start_time, uintT end_time,
+         bool verify) {
   double total_time = 0;
-  using NodeId = typename Graph::NodeId;
+  using NodeId = uintV;
   sequence<NodeId> coreness;
   for (int i = 0; i <= NUM_ROUND; i++) {
     internal::timer t;
@@ -129,14 +83,14 @@ void run(Algo& algo, const Graph& G, bool verify) {
   }
   double average_time = total_time / NUM_ROUND;
   printf("Average time: %f\n", average_time);
-  // printf("Max coreness: %u\n", reduce(coreness, maxm<NodeId>()));
+  printf("Max coreness: %u\n", reduce(coreness, maxm<NodeId>()));
 
   if (verify) {
     printf("Running verifier...\n");
     internal::timer t;
     auto coreness = algo.kcore();
     t.stop();
-    pal_verifier(G, coreness);
+    verifier(G, start_time, end_time, coreness);
   }
 
   ofstream ofs("kcore.tsv", ios_base::app);
@@ -148,25 +102,30 @@ void run(Algo& algo, const Graph& G, bool verify) {
 int main(int argc, char* argv[]) {
   if (argc == 1) {
     fprintf(stderr,
-            "Usage: %s [-i input_file] [-s] [-v]\n"
+            "Usage: %s [-i input_file] [-s start_time] [-e end_time] [-v]\n"
             "Options:\n"
             "\t-i,\tinput file path\n"
-            "\t-s,\tsymmetrized input graph\n"
+            "\t-s,\tstart time for temporal window\n"
+            "\t-e,\tend time for temporal window\n"
             "\t-v,\tverify result\n",
             argv[0]);
     exit(EXIT_FAILURE);
   }
   char c;
-  bool symmetrized = false;
   bool verify = false;
   char const* input_path = nullptr;
-  while ((c = getopt(argc, argv, "i:p:a:wsv")) != -1) {
+  uintT start_time = 0;
+  uintT end_time = std::numeric_limits<uintT>::max();
+  while ((c = getopt(argc, argv, "i:s:e:v")) != -1) {
     switch (c) {
       case 'i':
         input_path = optarg;
         break;
       case 's':
-        symmetrized = true;
+        start_time = static_cast<uintT>(strtoul(optarg, nullptr, 10));
+        break;
+      case 'e':
+        end_time = static_cast<uintT>(strtoul(optarg, nullptr, 10));
         break;
       case 'v':
         verify = true;
@@ -175,17 +134,21 @@ int main(int argc, char* argv[]) {
   }
 
   printf("Reading graph...\n");
-  Graph G;
-  G.read_graph(input_path);
-  if (!symmetrized) {
-    G = make_symmetrized(G);
+  Graph<> base_graph;
+  base_graph.read_graph(input_path);
+
+  uintT max_timestamp = end_time;
+  if (max_timestamp == std::numeric_limits<uintT>::max()) {
+    max_timestamp = 10000;
   }
-  G.symmetrized = true;
+  auto temporal_edges = convert_to_temporal_graph(base_graph, max_timestamp, 0);
+  TemporalTimestampGraph<int> G(base_graph.n, temporal_edges);
 
-  printf("Running on %s: |V|=%zu, |E|=%zu, num_round=%d\n", input_path, G.n,
-         G.m, NUM_ROUND);
+  printf("Running on %s: |V|=%u, |E|=%u, num_round=%d\n", input_path,
+         G.num_vertices(), G.num_edges(), NUM_ROUND);
+  printf("Time window: [%u, %u]\n", start_time, end_time);
 
-  KCore solver(G);
-  run(solver, G, verify);
+  KCore solver(G, start_time, end_time);
+  run(solver, G, start_time, end_time, verify);
   return 0;
 }
