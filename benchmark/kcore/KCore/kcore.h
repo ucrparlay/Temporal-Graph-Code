@@ -1,4 +1,6 @@
+#include "include/hashbag.h"
 #include "include/temporal_graph.h"
+#include "include/utils.h"
 #include "parlay/parallel.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
@@ -50,47 +52,68 @@ class KCore {
     alive = sequence<bool>::uninitialized(n);
 
     parallel_for(0, n, [&](size_t i) {
-      auto edges =
-          G.GetEdges(i, [&](const Edge& e) { return edge_in_window(e); });
-      degree[i] = edges.size();
+      auto edges = G.GetEdges(i);
+      NodeId count = 0;
+      for (const auto& edge : edges) {
+        if (edge_in_window(edge)) {
+          count++;
+        }
+      }
+      degree[i] = count;
       alive[i] = true;
     });
 
-    NodeId max_deg = reduce(degree, maxm<NodeId>());
-    sequence<sequence<NodeId>> buckets(max_deg + 1);
-    for (NodeId i = 0; i < n; i++) {
-      buckets[degree[i]].push_back(i);
-    }
+    size_t num_buckets = 16;
+    auto buckets = sequence<hashbag<NodeId>>(num_buckets, hashbag<NodeId>(n));
+    auto frontier = sequence<NodeId>::uninitialized(n);
+    auto exp_core = degree;
+    NodeId max_deg = reduce(make_slice(exp_core), maxm<NodeId>());
+    NodeId max_core = 0;
 
-    size_t processed = 0;
-    for (NodeId k = 0; k <= max_deg && processed < n; k++) {
-      size_t idx = 0;
-      while (idx < buckets[k].size()) {
-        NodeId u = buckets[k][idx++];
-        if (!alive[u]) {
-          continue;
+    for (NodeId k = 0; k <= max_deg; k += num_buckets) {
+      for (size_t i = 0; i < num_buckets; i++) {
+        buckets[i].clear();
+      }
+      NodeId cur_max_deg = 0;
+      parallel_for(0, n, [&](size_t i) {
+        write_max(&cur_max_deg, exp_core[i]);
+        if (exp_core[i] >= k && exp_core[i] < k + num_buckets) {
+          buckets[exp_core[i] - k].insert(i);
         }
-        if (degree[u] != k) {
-          buckets[degree[u]].push_back(u);
-          continue;
-        }
-
-        alive[u] = false;
-        coreness[u] = k;
-        processed++;
-
-        auto edges =
-            G.GetEdges(u, [&](const Edge& e) { return edge_in_window(e); });
-        for (const auto& edge : edges) {
-          NodeId v = edge.v;
-          if (alive[v] && degree[v] > k) {
-            degree[v]--;
-            buckets[degree[v]].push_back(v);
-          }
+      });
+      if (cur_max_deg < k) {
+        break;
+      }
+      for (NodeId i = 0; i < num_buckets; i++) {
+        auto size = buckets[i].pack_into(make_slice(frontier));
+        while (size) {
+          parallel_for(0, size, [&](size_t j) {
+            auto u = frontier[j];
+            if (exp_core[u] == k + i) {
+              write_max(&max_core, k + i);
+              auto edges = G.GetEdges(u);
+              for (const auto& edge : edges) {
+                if (!edge_in_window(edge)) {
+                  continue;
+                }
+                NodeId v = edge.v;
+                if (exp_core[v] > k + i) {
+                  auto [id, succeed] =
+                      fetch_and_add_bounded(&exp_core[v], -1, k + i);
+                  id--;
+                  if (succeed && id + 1 > k + i && id < k + num_buckets) {
+                    buckets[id - k].insert(v);
+                  }
+                }
+              }
+            }
+          });
+          size = buckets[i].pack_into(make_slice(frontier));
         }
       }
     }
 
+    coreness = exp_core;
     return coreness;
   }
 };
