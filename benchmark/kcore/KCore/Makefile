@@ -34,10 +34,13 @@ ifdef STDALLOC
 CPPFLAGS += -DPARLAY_USE_STD_ALLOC
 endif
 
-all: kcore
+all: kcore kcore_otf
 
 kcore:	kcore.cpp kcore.h
 	$(CC) $(CPPFLAGS) $(INCLUDE_PATH) kcore.cpp -o kcore
 
+kcore_otf:	kcore_otf.cpp kcore_otf.h
+	$(CC) $(CPPFLAGS) $(INCLUDE_PATH) kcore_otf.cpp -o kcore_otf
+
 clean:
-	rm kcore
+	rm kcore kcore_otf

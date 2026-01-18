@@ -137,10 +137,7 @@ int main(int argc, char* argv[]) {
   Graph<> base_graph;
   base_graph.read_graph(input_path);
 
-  uintT max_timestamp = end_time;
-  if (max_timestamp == std::numeric_limits<uintT>::max()) {
-    max_timestamp = 10000;
-  }
+  constexpr uintT max_timestamp = 100;
   auto temporal_edges = convert_to_temporal_graph(base_graph, max_timestamp, 0);
   TemporalTimestampGraph<int> G(base_graph.n, temporal_edges);
 
