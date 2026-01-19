@@ -24,7 +24,24 @@ repos:
           ]
         exclude: third_party|googletest
       - id: cppcheck
-        args: [--language=c++, --std=c++17]
+        args:
+          [
+            --language=c++,
+            --std=c++17,
+            -I.,
+            -Iinclude,
+            -Ithird_party/parlaylib/include,
+            --enable=warning,style,performance,portability,
+            --error-exitcode=1,
+            --inline-suppr,
+            --suppress=missingIncludeSystem,
+            --suppress=*:third_party/parlaylib/*,
+            --suppress=normalCheckLevelMaxBranches,
+            --suppress=toomanyconfigs,
+
+          ]
+        files: ^(include|tests)/
+        exclude: third_party|googletest|benchmark|build
       # - id: include-what-you-use
       #   args:
       #     [

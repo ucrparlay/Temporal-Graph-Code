@@ -3,6 +3,7 @@
 #define SAMPLER_H
 
 #include <atomic>
+#include <limits>
 #include <stdexcept>
 
 using hash_t = uint32_t;

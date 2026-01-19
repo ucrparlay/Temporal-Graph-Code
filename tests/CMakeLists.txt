@@ -5,6 +5,8 @@ set(test_sources
     csr_test.cpp
     hello_test.cpp
     point_interval_pam_container_test.cpp
+    interval_tree_test.cpp
+    temporal_interval_graph_test.cpp
 )
 
 add_executable(run_tests ${test_sources})
