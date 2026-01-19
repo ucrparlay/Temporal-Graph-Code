@@ -18,7 +18,7 @@ class hashbag {
   static constexpr size_t MAX_PROBES = 1000;
   static constexpr size_t EXP_NUM_SAMPLES = 32;
 
-  size_t n;
+  size_t n = 0;
   const ET empty;
   std::atomic<uint32_t> bag_id;
 

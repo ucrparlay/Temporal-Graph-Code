@@ -2,6 +2,8 @@
 #ifndef UTILS_H
 #define UTILS_H
 
+#include <atomic>
+#include <cstdint>
 #include <cstring>
 #include <iostream>
 
@@ -28,6 +30,7 @@ inline bool atomic_compare_and_swap(ET* a, ET oldval, ET newval) {
                                         r_nval);
   } else {
     std::cerr << "Bad CAS length" << std::endl;
+    return false;
   }
 }
 

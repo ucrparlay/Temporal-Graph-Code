@@ -1,6 +1,10 @@
 #ifndef UNION_FIND_RULES_H_
 #define UNION_FIND_RULES_H_
 
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+
 #include "utils.h"
 
 /* Union-Find options */

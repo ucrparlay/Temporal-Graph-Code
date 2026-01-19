@@ -168,6 +168,9 @@ class Graph {
     }
     char* data =
         static_cast<char*>(mmap(0, sb.st_size, PROT_READ, MAP_PRIVATE, fd, 0));
+    if (!data) {
+      return;
+    }
     size_t len = sb.st_size;
     n = reinterpret_cast<uint64_t*>(data)[0];
     m = reinterpret_cast<uint64_t*>(data)[1];
