@@ -72,7 +72,8 @@ set_target_properties(kcore PROPERTIES
 )
 
 # Add temporal kcore executable
-add_executable(temporal_kcore benchmark/kcore/KCore/temporal_kcore.cpp)
+#add_executable(temporal_kcore benchmark/kcore/KCore/temporal_kcore.cpp)
+add_executable(temporal_kcore benchmark/kcore/KCore/kcore.cpp)
 
 # Set C++ standard for temporal_kcore (using C++17 for compatibility)
 set_target_properties(temporal_kcore PROPERTIES
