@@ -6,9 +6,9 @@
 #include <queue>
 #include <vector>
 
-#include "include/graph.h"
 #include "include/temporal_graph.h"
 #include "parlay/internal/get_time.h"
+#include "parlay/primitives.h"
 #include "parlay/sequence.h"
 
 using namespace std;
@@ -134,14 +134,47 @@ int main(int argc, char* argv[]) {
   }
 
   printf("Reading graph...\n");
-  Graph<> base_graph;
-  base_graph.read_graph(input_path);
-
-  constexpr uintT max_timestamp = 100;
-  auto temporal_edges = convert_to_temporal_graph(base_graph, max_timestamp, 0);
-  TemporalTimestampGraph<int> G(base_graph.n, temporal_edges);
+  auto [n, temporal_edges] = ReadTemporalGraphFromTxt(input_path);
+  parlay::sequence<std::pair<uintV, uintV>> undirected_pairs;
+  undirected_pairs.reserve(temporal_edges.size());
+  for (const auto& e : temporal_edges) {
+    if (e.temporal_info < start_time || e.temporal_info > end_time) {
+      continue;
+    }
+    uintV a = std::min(e.u, e.v);
+    uintV b = std::max(e.u, e.v);
+    if (a == b) {
+      continue;
+    }
+    undirected_pairs.push_back({a, b});
+  }
+  parlay::sort_inplace(undirected_pairs);
+  auto is_unique = parlay::delayed_seq<bool>(undirected_pairs.size(),
+                                             [&](size_t i) {
+                                               return i == 0 ||
+                                                      undirected_pairs[i] !=
+                                                          undirected_pairs[i - 1];
+                                             });
+  undirected_pairs = parlay::pack(undirected_pairs, is_unique);
+  parlay::sequence<TemporalTimestampEdge<int>> sym_edges;
+  sym_edges.reserve(undirected_pairs.size() * 2);
+  for (const auto& p : undirected_pairs) {
+    sym_edges.push_back({p.first, p.second, 1, start_time});
+    sym_edges.push_back({p.second, p.first, 1, start_time});
+  }
+  TemporalTimestampGraph<int> G(n, sym_edges);
 
   printf("Time window: [%u, %u]\n", start_time, end_time);
+  uintV max_degree = 0;
+  for (uintV u = 0; u < G.num_vertices(); ++u) {
+    auto edges = G.GetEdges(u, [&](const auto& e) {
+      return e.temporal_info >= start_time && e.temporal_info <= end_time;
+    });
+    if (edges.size() > max_degree) {
+      max_degree = edges.size();
+    }
+  }
+  printf("Max out-degree in window: %u\n", max_degree);
   KCoreOTF solver(G, start_time, end_time);
   run(solver, G, start_time, end_time, verify);
 
