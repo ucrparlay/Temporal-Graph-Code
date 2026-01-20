@@ -28,6 +28,11 @@ class CSR {
     return res;
   }
 
+  parlay::sequence<Edge> GetEdges(uintV u, std::function<bool(const Edge&)> f) const {
+    auto all_edges = GetEdges(u);
+    return parlay::filter(all_edges, f);
+  }
+
   void ReadFromPbbsFile(const std::string& filename) {
     const auto chars = parlay::chars_from_file(filename);
     ReadFromPbbs(chars);

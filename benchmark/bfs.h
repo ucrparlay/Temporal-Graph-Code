@@ -18,17 +18,12 @@ auto BFS(uintV start, const Graph& G) {
   while (frontier.size() > 0) {
     frontiers.push_back(frontier);
 
-    // get out edges of the frontier and flatten
-    // auto out = flatten(map(frontier, [&](vertex u) { return G[u]; }));
-
     auto out = parlay::flatten(parlay::map(frontier, [&](uintV u) {
-      auto adj =
-          G.GetEdges(u, [&](const auto& e) { return e.temporal_info >= 0; });
+      auto adj = G.GetEdges(u, [&](const auto& e) { return e.temporal_info >= 0; });
       return parlay::map(adj,
                          [&](const typename Graph::Edge& e) { return e.v; });
     }));
 
-    // keep the v that succeed in setting the visited array
     frontier = filter(out, [&](uintV v) {
       bool expected = false;
       return (!visited[v]) &&
