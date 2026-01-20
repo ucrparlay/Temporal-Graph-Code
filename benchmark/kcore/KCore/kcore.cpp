@@ -6,6 +6,7 @@
 #include <queue>
 #include <vector>
 
+#include "include/graph.h"
 #include "include/temporal_graph.h"
 #include "parlay/internal/get_time.h"
 #include "parlay/primitives.h"
@@ -15,6 +16,27 @@ using namespace std;
 using namespace parlay;
 
 constexpr int NUM_ROUND = 3;
+constexpr uintT kMaxBinTimestamp = 10000;
+
+template <typename W = int>
+std::pair<uintV, parlay::sequence<TemporalEdge<W, uintT>>>
+ReadTemporalGraphFromBin(const std::string& filename) {
+  Graph<uint32_t, uint64_t, Empty> graph;
+  graph.read_binary_format(filename.c_str());
+  auto edges = parlay::sequence<TemporalEdge<W, uintT>>::uninitialized(graph.m);
+  parlay::parallel_for(0, graph.n, [&](size_t u) {
+    for (auto i = graph.offsets[u]; i < graph.offsets[u + 1]; ++i) {
+      uintT t =
+          parlay::hash32(static_cast<uint32_t>(i)) % (kMaxBinTimestamp + 1);
+      edges[i] = {static_cast<uintV>(u), static_cast<uintV>(graph.edges[i].v),
+                  1, t};
+    }
+  });
+  parlay::sort_inplace(edges, [](const auto& a, const auto& b) {
+    return a.temporal_info < b.temporal_info;
+  });
+  return {static_cast<uintV>(graph.n), std::move(edges)};
+}
 
 template <class TemporalGraph, class NodeId = uintV>
 void verifier(const TemporalGraph& G, uintT start_time, uintT end_time,
@@ -101,22 +123,25 @@ void run(Algo& algo, const Graph& G, uintT start_time, uintT end_time,
 
 int main(int argc, char* argv[]) {
   if (argc == 1) {
-    fprintf(stderr,
-            "Usage: %s [-i input_file] [-s start_time] [-e end_time] [-v]\n"
-            "Options:\n"
-            "\t-i,\tinput file path\n"
-            "\t-s,\tstart time for temporal window\n"
-            "\t-e,\tend time for temporal window\n"
-            "\t-v,\tverify result\n",
-            argv[0]);
+    fprintf(
+        stderr,
+        "Usage: %s [-i input_file] [-s start_time] [-e end_time] [-b] [-v]\n"
+        "Options:\n"
+        "\t-i,\tinput file path\n"
+        "\t-s,\tstart time for temporal window\n"
+        "\t-e,\tend time for temporal window\n"
+        "\t-b,\tread bin graph and assign random timestamps\n"
+        "\t-v,\tverify result\n",
+        argv[0]);
     exit(EXIT_FAILURE);
   }
   char c;
   bool verify = false;
+  bool read_bin = false;
   char const* input_path = nullptr;
   uintT start_time = 0;
   uintT end_time = std::numeric_limits<uintT>::max();
-  while ((c = getopt(argc, argv, "i:s:e:v")) != -1) {
+  while ((c = getopt(argc, argv, "i:s:e:vb")) != -1) {
     switch (c) {
       case 'i':
         input_path = optarg;
@@ -127,6 +152,9 @@ int main(int argc, char* argv[]) {
       case 'e':
         end_time = static_cast<uintT>(strtoul(optarg, nullptr, 10));
         break;
+      case 'b':
+        read_bin = true;
+        break;
       case 'v':
         verify = true;
         break;
@@ -134,7 +162,8 @@ int main(int argc, char* argv[]) {
   }
 
   printf("Reading graph...\n");
-  auto [n, temporal_edges] = ReadTemporalGraphFromTxt(input_path);
+  auto [n, temporal_edges] = read_bin ? ReadTemporalGraphFromBin(input_path)
+                                      : ReadTemporalGraphFromTxt(input_path);
   parlay::sequence<std::pair<uintV, uintV>> undirected_pairs;
   undirected_pairs.reserve(temporal_edges.size());
   for (const auto& e : temporal_edges) {
@@ -149,12 +178,10 @@ int main(int argc, char* argv[]) {
     undirected_pairs.push_back({a, b});
   }
   parlay::sort_inplace(undirected_pairs);
-  auto is_unique = parlay::delayed_seq<bool>(undirected_pairs.size(),
-                                             [&](size_t i) {
-                                               return i == 0 ||
-                                                      undirected_pairs[i] !=
-                                                          undirected_pairs[i - 1];
-                                             });
+  auto is_unique =
+      parlay::delayed_seq<bool>(undirected_pairs.size(), [&](size_t i) {
+        return i == 0 || undirected_pairs[i] != undirected_pairs[i - 1];
+      });
   undirected_pairs = parlay::pack(undirected_pairs, is_unique);
   parlay::sequence<TemporalTimestampEdge<int>> sym_edges;
   sym_edges.reserve(undirected_pairs.size() * 2);
