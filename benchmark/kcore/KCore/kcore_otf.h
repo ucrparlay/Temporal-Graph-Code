@@ -51,6 +51,7 @@ class KCoreOTF {
     coreness = sequence<NodeId>::uninitialized(n);
     alive = sequence<bool>::uninitialized(n);
 
+    sequence<EdgeId> offsets(n + 1);
     parallel_for(0, n, [&](size_t i) {
       auto edges = G.GetEdges(i);
       NodeId count = 0;
@@ -61,6 +62,20 @@ class KCoreOTF {
       }
       degree[i] = count;
       alive[i] = true;
+    });
+    offsets[0] = 0;
+    for (size_t i = 0; i < n; ++i) {
+      offsets[i + 1] = offsets[i] + degree[i];
+    }
+    sequence<NodeId> neighbors(offsets[n]);
+    parallel_for(0, n, [&](size_t i) {
+      auto edges = G.GetEdges(i);
+      EdgeId idx = offsets[i];
+      for (const auto& edge : edges) {
+        if (edge_in_window(edge)) {
+          neighbors[idx++] = edge.v;
+        }
+      }
     });
 
     size_t num_buckets = 16;
@@ -91,12 +106,8 @@ class KCoreOTF {
             auto u = frontier[j];
             if (exp_core[u] == k + i) {
               write_max(&max_core, k + i);
-              auto edges = G.GetEdges(u);
-              for (const auto& edge : edges) {
-                if (!edge_in_window(edge)) {
-                  continue;
-                }
-                NodeId v = edge.v;
+              for (EdgeId e = offsets[u]; e < offsets[u + 1]; ++e) {
+                NodeId v = neighbors[e];
                 if (exp_core[v] > k + i) {
                   auto [id, succeed] =
                       fetch_and_add_bounded_otf(&exp_core[v], -1, k + i);
