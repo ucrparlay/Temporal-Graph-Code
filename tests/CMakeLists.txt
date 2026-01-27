@@ -10,5 +10,5 @@ set(test_sources
 )
 
 add_executable(run_tests ${test_sources})
-target_link_libraries(run_tests temporal_library GTest::gtest_main)
+target_link_libraries(run_tests GTest::gtest_main)
 gtest_discover_tests(run_tests)
