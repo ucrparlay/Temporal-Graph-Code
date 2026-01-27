@@ -1,4 +1,3 @@
-add_library(temporal_library SHARED
-  empty.cpp
-  # temporal_graph.cpp
-)
+
+add_executable(io io.cpp)
+target_link_libraries(io gflags::gflags)
