@@ -205,14 +205,18 @@ def main():
     plt.figure()
     x = df["max_len"].to_numpy()
 
+    base = df["static_bfs_on_csr_s"].to_numpy()
+
     for key in METRICS:
         y = df[key].to_numpy()
-        plt.plot(x, y, marker="o", label=key)
+        # normalize by static_bfs_on_csr_s (row-wise)
+        y_norm = np.divide(y, base, out=np.full_like(y, np.nan, dtype=float), where=(base != 0))
+        plt.plot(x, y_norm, marker="o", label=key)
 
     plt.xscale("log")
     plt.yscale("linear")
     plt.xlabel("max_len (log scale)")
-    plt.ylabel("time (seconds)")
+    plt.ylabel("normalized (vs static_bfs_on_csr_s)")
     plt.title("BFS time vs max_len (fixed other params)")
     plt.grid(True, which="both", linestyle="--", linewidth=0.5)
     plt.legend()
@@ -220,6 +224,7 @@ def main():
     fig_path = out_dir / "sweep_max_len.png"
     plt.tight_layout()
     plt.savefig(fig_path, dpi=200)
+
 
     print(f"[done] CSV:  {csv_path}")
     print(f"[done] Plot: {fig_path}")
