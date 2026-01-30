@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <sstream>
 #include <limits>
 #include <queue>
 #include <vector>
@@ -17,6 +18,47 @@ using namespace parlay;
 
 constexpr int NUM_ROUND = 3;
 constexpr uintT kMaxBinTimestamp = 10000;
+
+template <typename W = int>
+std::pair<uintV, parlay::sequence<TemporalEdge<W, uintT>>>
+ReadTemporalGraphFromTxtFlexible(const std::string& filename) {
+  std::ifstream ifs(filename);
+  if (!ifs.is_open()) {
+    std::cerr << "Error: Cannot open file " << filename << std::endl;
+    abort();
+  }
+  parlay::sequence<TemporalEdge<W, uintT>> edges;
+  uintV n = 0;
+  std::string line;
+  while (std::getline(ifs, line)) {
+    if (line.empty()) {
+      continue;
+    }
+    char first = line[0];
+    if (first == '#' || first == '%' || first == 'c' || first == 'p') {
+      continue;
+    }
+    std::stringstream ss(line);
+    uint64_t u_raw = 0;
+    uint64_t v_raw = 0;
+    uint64_t t_raw = 0;
+    if (!(ss >> u_raw >> v_raw >> t_raw)) {
+      continue;
+    }
+    uintV u = static_cast<uintV>(u_raw);
+    uintV v = static_cast<uintV>(v_raw);
+    uintT t = static_cast<uintT>(t_raw);
+    edges.push_back({u, v, 1, t});
+    uintV max_uv = (u > v) ? u : v;
+    if (max_uv + 1 > n) {
+      n = max_uv + 1;
+    }
+  }
+  parlay::sort_inplace(edges, [](const auto& a, const auto& b) {
+    return a.temporal_info < b.temporal_info;
+  });
+  return {n, std::move(edges)};
+}
 
 template <typename W = int>
 std::pair<uintV, parlay::sequence<TemporalEdge<W, uintT>>>
@@ -163,7 +205,8 @@ int main(int argc, char* argv[]) {
 
   printf("Reading graph...\n");
   auto [n, temporal_edges] = read_bin ? ReadTemporalGraphFromBin(input_path)
-                                      : ReadTemporalGraphFromTxt(input_path);
+                                      : ReadTemporalGraphFromTxtFlexible(
+                                            input_path);
   parlay::sequence<std::pair<uintV, uintV>> undirected_pairs;
   undirected_pairs.reserve(temporal_edges.size());
   for (const auto& e : temporal_edges) {
