@@ -228,3 +228,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+#ARLAY_NUM_THREADS=8 python3 draw.py
