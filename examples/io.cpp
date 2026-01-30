@@ -1,9 +1,16 @@
 #include "gflags/gflags.h"
 #include "io.h"
+#include <fstream>
 
 DEFINE_string(dataset, "/data/xding9001/temporal/binary/soc-bitcoin.bin", "Path to the dataset file");
 
-int main() {
+int main(int argc, char** argv) {
+  gflags::ParseCommandLineFlags(&argc, &argv, true);
+  std::ifstream in(FLAGS_dataset, std::ios::binary);
+  if (!in) {
+    std::cerr << "Could not open file: " << FLAGS_dataset << "\n";
+    return 1;
+  }
 
   IO::GraphHeader header(FLAGS_dataset);
 
