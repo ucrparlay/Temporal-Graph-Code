@@ -35,76 +35,81 @@ add_link_options(
   -pthread
 )
 
-# Add kcore executable
-add_executable(kcore benchmark/kcore/KCore/kcore.cpp)
+set(KCORE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore/KCore/kcore.cpp)
+if(EXISTS ${KCORE_SRC})
+  # Add kcore executable
+  add_executable(kcore ${KCORE_SRC})
 
-# Set C++ standard for kcore (using C++17 for compatibility)
-set_target_properties(kcore PROPERTIES
-    CXX_STANDARD 17
-    CXX_STANDARD_REQUIRED ON
-)
+  # Set C++ standard for kcore (using C++17 for compatibility)
+  set_target_properties(kcore PROPERTIES
+      CXX_STANDARD 17
+      CXX_STANDARD_REQUIRED ON
+  )
 
-# Include directories for kcore
-target_include_directories(kcore PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore/external/parlaylib/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore
-)
+  # Include directories for kcore
+  target_include_directories(kcore PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore/external/parlaylib/include
+      ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore
+  )
 
-# Compiler flags for kcore
-target_compile_options(kcore PRIVATE
-    -Wall
-    -Wextra
-    -Wno-error=attributes
-    -Wno-error=unused-but-set-variable
-    -O3
-    -mcx16
-    -march=native
-    -pthread
-)
+  # Compiler flags for kcore
+  target_compile_options(kcore PRIVATE
+      -Wall
+      -Wextra
+      -Wno-error=attributes
+      -Wno-error=unused-but-set-variable
+      -O3
+      -mcx16
+      -march=native
+      -pthread
+  )
 
-# Link libraries for kcore
-target_link_libraries(kcore PRIVATE pthread)
+  # Link libraries for kcore
+  target_link_libraries(kcore PRIVATE pthread)
 
-# Set output directory for kcore to benchmark subdirectory
-set_target_properties(kcore PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/benchmark
-)
+  # Set output directory for kcore to benchmark subdirectory
+  set_target_properties(kcore PROPERTIES
+      RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/benchmark
+  )
 
-# Add temporal kcore executable
-#add_executable(temporal_kcore benchmark/kcore/KCore/temporal_kcore.cpp)
-add_executable(temporal_kcore benchmark/kcore/KCore/kcore.cpp)
+  # Add temporal kcore executable
+  #add_executable(temporal_kcore benchmark/kcore/KCore/temporal_kcore.cpp)
+  add_executable(temporal_kcore ${KCORE_SRC})
 
-# Set C++ standard for temporal_kcore (using C++17 for compatibility)
-set_target_properties(temporal_kcore PROPERTIES
-    CXX_STANDARD 17
-    CXX_STANDARD_REQUIRED ON
-)
+  # Set C++ standard for temporal_kcore (using C++17 for compatibility)
+  set_target_properties(temporal_kcore PROPERTIES
+      CXX_STANDARD 17
+      CXX_STANDARD_REQUIRED ON
+  )
 
-# Include directories for temporal_kcore
-target_include_directories(temporal_kcore PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore/external/parlaylib/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore
-)
+  # Include directories for temporal_kcore
+  target_include_directories(temporal_kcore PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore/external/parlaylib/include
+      ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore
+  )
 
-# Compiler flags for temporal_kcore
-target_compile_options(temporal_kcore PRIVATE
-    -Wall
-    -Wextra
-    -Wno-error=attributes
-    -Wno-error=unused-but-set-variable
-    -O3
-    -mcx16
-    -march=native
-    -pthread
-)
+  # Compiler flags for temporal_kcore
+  target_compile_options(temporal_kcore PRIVATE
+      -Wall
+      -Wextra
+      -Wno-error=attributes
+      -Wno-error=unused-but-set-variable
+      -O3
+      -mcx16
+      -march=native
+      -pthread
+  )
 
-# Link libraries for temporal_kcore
-target_link_libraries(temporal_kcore PRIVATE pthread)
+  # Link libraries for temporal_kcore
+  target_link_libraries(temporal_kcore PRIVATE pthread)
 
-# Set output directory for temporal_kcore to benchmark subdirectory
-set_target_properties(temporal_kcore PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/benchmark
-)
+  # Set output directory for temporal_kcore to benchmark subdirectory
+  set_target_properties(temporal_kcore PROPERTIES
+      RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/benchmark
+  )
+else()
+  message(WARNING "benchmark/kcore/KCore/kcore.cpp not found; skipping kcore and temporal_kcore targets.")
+endif()
 
 # Add convert_to_temporal executable
 add_executable(convert_to_temporal benchmark/kcore/KCore/convert_to_temporal.cpp)
