@@ -8,15 +8,12 @@ project(
   LANGUAGES CXX
 )
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_subdirectory(third_party/gflags)
 
-# Set C++ standard for GoogleTest before adding it
-set(CMAKE_CXX_STANDARD 17 CACHE STRING "C++ standard for GoogleTest")
-set(CMAKE_CXX_STANDARD_REQUIRED ON CACHE BOOL "Require C++17 for GoogleTest")
 add_subdirectory(third_party/googletest)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party/AM-tree)
@@ -29,7 +26,13 @@ add_compile_options(
   -g
   -march=native
   -pthread
+  -Wall
+  -Wextra
 )
+
+if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
+    add_compile_options(-mcx16)
+endif()
 
 add_link_options(
   -pthread
@@ -52,21 +55,6 @@ if(EXISTS ${KCORE_SRC})
       ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore
   )
 
-  # Compiler flags for kcore
-  target_compile_options(kcore PRIVATE
-      -Wall
-      -Wextra
-      -Wno-error=attributes
-      -Wno-error=unused-but-set-variable
-      -O3
-      -mcx16
-      -march=native
-      -pthread
-  )
-
-  # Link libraries for kcore
-  target_link_libraries(kcore PRIVATE pthread)
-
   # Set output directory for kcore to benchmark subdirectory
   set_target_properties(kcore PROPERTIES
       RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/benchmark
@@ -87,21 +75,6 @@ if(EXISTS ${KCORE_SRC})
       ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore/external/parlaylib/include
       ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore
   )
-
-  # Compiler flags for temporal_kcore
-  target_compile_options(temporal_kcore PRIVATE
-      -Wall
-      -Wextra
-      -Wno-error=attributes
-      -Wno-error=unused-but-set-variable
-      -O3
-      -mcx16
-      -march=native
-      -pthread
-  )
-
-  # Link libraries for temporal_kcore
-  target_link_libraries(temporal_kcore PRIVATE pthread)
 
   # Set output directory for temporal_kcore to benchmark subdirectory
   set_target_properties(temporal_kcore PROPERTIES
@@ -126,21 +99,6 @@ target_include_directories(convert_to_temporal PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore
 )
 
-# Compiler flags for convert_to_temporal
-target_compile_options(convert_to_temporal PRIVATE
-    -Wall
-    -Wextra
-    -Wno-error=attributes
-    -Wno-error=unused-but-set-variable
-    -O3
-    -mcx16
-    -march=native
-    -pthread
-)
-
-# Link libraries for convert_to_temporal
-target_link_libraries(convert_to_temporal PRIVATE pthread)
-
 # Set output directory for convert_to_temporal to benchmark subdirectory
 set_target_properties(convert_to_temporal PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/benchmark
@@ -159,21 +117,6 @@ target_include_directories(test_converter PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
-
-# Compiler flags for test_converter
-target_compile_options(test_converter PRIVATE
-    -Wall
-    -Wextra
-    -Wno-error=attributes
-    -Wno-error=unused-but-set-variable
-    -O3
-    -mcx16
-    -march=native
-    -pthread
-)
-
-# Link libraries for test_converter
-target_link_libraries(test_converter PRIVATE pthread)
 
 # Set output directory for test_converter to benchmark subdirectory
 set_target_properties(test_converter PROPERTIES
