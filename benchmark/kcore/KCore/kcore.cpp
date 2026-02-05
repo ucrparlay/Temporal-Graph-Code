@@ -1,10 +1,10 @@
-#include "kcore_otf.h"
+#include "kcore.h"
 
 #include <algorithm>
 #include <cstdlib>
-#include <sstream>
 #include <limits>
 #include <queue>
+#include <sstream>
 #include <vector>
 
 #include "include/graph.h"
@@ -204,9 +204,9 @@ int main(int argc, char* argv[]) {
   }
 
   printf("Reading graph...\n");
-  auto [n, temporal_edges] = read_bin ? ReadTemporalGraphFromBin(input_path)
-                                      : ReadTemporalGraphFromTxtFlexible(
-                                            input_path);
+  auto [n, temporal_edges] = read_bin
+                                 ? ReadTemporalGraphFromBin(input_path)
+                                 : ReadTemporalGraphFromTxtFlexible(input_path);
   parlay::sequence<std::pair<uintV, uintV>> undirected_pairs;
   undirected_pairs.reserve(temporal_edges.size());
   for (const auto& e : temporal_edges) {
