@@ -4,7 +4,7 @@
 
 #include "bfs.h"
 #include "am_tree_lazy.h"
-#include "dsu_parallel.h"
+#include "utils/dsu_parallel.h"
 #include "temporal_graph.h"
 #include "gflags/gflags.h"
 #include "parlay/internal/get_time.h"

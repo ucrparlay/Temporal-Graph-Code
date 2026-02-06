@@ -25,4 +25,12 @@ class TemporalEdge {
   }
 };
 
+using TimeInterval = std::pair<uintT, uintT>;
+template <typename Weight>
+using TemporalIntervalEdge = TemporalEdge<Weight, TimeInterval>;
+
+using Timestamp = uintT;
+template <typename Weight>
+using TemporalTimestampEdge = TemporalEdge<Weight, Timestamp>;
+
 #endif  // TEMPORAL_EDGE_H_

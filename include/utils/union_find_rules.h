@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <limits>
 
-#include "utils.h"
+#include "atomic.h"
 
 /* Union-Find options */
 enum FindOption {

@@ -3,7 +3,7 @@
 #include <string>
 #include "include/io.h"
 #include "include/temporal_graph.h"
-#include "include/utils.h"
+#include "include/utils/atomic.h"
 #include "parlay/parallel.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
