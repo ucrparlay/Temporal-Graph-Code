@@ -5,6 +5,23 @@
 #include "debug.h"
 #include "temporal_graph.h"
 
+template <typename W>
+parlay::sequence<TemporalTimestampEdge<W>> RandomTemporalTimestampEdges(
+    size_t n, size_t m, int seed = 0) {
+  constexpr int mul = 1e9 + 7;
+  constexpr int MAX_WEIGHT = 1 << 10;
+  constexpr int MAX_TIME = 1 << 16;
+  auto edgelist = parlay::sequence<TemporalTimestampEdge<W>>::uninitialized(m);
+  parlay::parallel_for(0, m, [&](size_t i) {
+    uintV u = parlay::hash32(seed * mul + i * 4) % n;
+    uintV v = parlay::hash32(seed * mul + i * 4 + 1) % n;
+    W w = parlay::hash32(seed * mul + i * 4 + 2) % MAX_WEIGHT;
+    uintT t = parlay::hash32(seed * mul + i * 4 + 3) % MAX_TIME;
+    edgelist[i] = {u, v, w, t};
+  });
+  return edgelist;
+}
+
 TEST(PointIntervalPamContainerTest, BasicFunctionality) {
   using W = int;
   PointIntervalPamContainer<W> container(5);

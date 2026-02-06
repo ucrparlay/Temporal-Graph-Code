@@ -19,7 +19,7 @@
 #include "parlay/utilities.h"
 #include "temporal_edge.h"
 #include "types.h"
-#include "utils.h"
+#include "utils/atomic.h"
 
 class Empty {};
 

@@ -9,7 +9,7 @@
 #include "parlay/sequence.h"
 #include "parlay/utilities.h"
 #include "sampler.h"
-#include "utils.h"
+#include "atomic.h"
 
 template <class ET>
 class hashbag {

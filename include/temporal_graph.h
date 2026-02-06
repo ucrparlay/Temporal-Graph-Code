@@ -9,14 +9,6 @@
 #include "temporal_edge.h"
 #include "types.h"
 
-using TimeInterval = std::pair<uintT, uintT>;
-template <typename Weight>
-using TemporalIntervalEdge = TemporalEdge<Weight, TimeInterval>;
-
-using Timestamp = uintT;
-template <typename Weight>
-using TemporalTimestampEdge = TemporalEdge<Weight, Timestamp>;
-
 template <typename Weight, typename TemporalInfo>
 class TemporalGraph {
  public:
@@ -32,16 +24,12 @@ class TemporalGraph {
 template <typename Weight>
 class TemporalTimestampGraph : public TemporalGraph<Weight, Timestamp> {
  public:
-  using Edge = typename TemporalGraph<Weight, Timestamp>::Edge;
+  using typename TemporalGraph<Weight, Timestamp>::Edge;
 
   explicit TemporalTimestampGraph(uintV n)
       : TemporalGraph<Weight, Timestamp>(n) {};
   explicit TemporalTimestampGraph(uintV n, const parlay::sequence<Edge>& edges)
       : TemporalGraph<Weight, Timestamp>(n), csr(n, edges) {}
-  explicit TemporalTimestampGraph(const std::string& filename)
-      : TemporalGraph<Weight, Timestamp>(0) {
-    ReadFromPbbsFile(filename);
-  }
 
   parlay::sequence<Edge> GetEdges(uintV u) const { return csr.GetEdges(u); }
 
@@ -56,31 +44,12 @@ class TemporalTimestampGraph : public TemporalGraph<Weight, Timestamp> {
     return parlay::filter(edges, f);
   }
 
-  // parlay::slice<typename It, typename S>
-
   uintV num_vertices() const override { return csr.n; }
   uintV num_edges() const override { return csr.m(); }
 
  private:
   CSR<Weight, Timestamp> csr;
 };
-
-template <typename W>
-parlay::sequence<TemporalTimestampEdge<W>> RandomTemporalTimestampEdges(
-    size_t n, size_t m, int seed = 0) {
-  constexpr int mul = 1e9 + 7;
-  constexpr int MAX_WEIGHT = 1 << 10;
-  constexpr int MAX_TIME = 1 << 16;
-  auto edgelist = parlay::sequence<TemporalTimestampEdge<W>>::uninitialized(m);
-  parlay::parallel_for(0, m, [&](size_t i) {
-    uintV u = parlay::hash32(seed * mul + i * 4) % n;
-    uintV v = parlay::hash32(seed * mul + i * 4 + 1) % n;
-    W w = parlay::hash32(seed * mul + i * 4 + 2) % MAX_WEIGHT;
-    uintT t = parlay::hash32(seed * mul + i * 4 + 3) % MAX_TIME;
-    edgelist[i] = {u, v, w, t};
-  });
-  return edgelist;
-}
 
 template <typename T = int>
 std::pair<uintV, parlay::sequence<TemporalEdge<int, uintT>>>
