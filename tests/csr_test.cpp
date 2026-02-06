@@ -27,10 +27,10 @@ TEST(TimestampCSR, ReadPbbsAdjacencyGraph) {
       "4\n3\n"        // N=4 M=3
       "0\n3\n3\n3\n"  // only node 0 has 3 edges
       "1\n2\n3");     // node 0 is connected to 1, 2, 3
-  CSR<W, Timestamp> csr;
+  CSR<W, Timestamp> csr(4);
   csr.ReadFromPbbs(chars);
   ASSERT_EQ(csr.n, 4);
-  ASSERT_EQ(csr.m(), 3);
+  ASSERT_EQ(csr.num_edges(), 3);
   EXPECT_EQ(csr.GetEdges(0).size(), 3);
   EXPECT_TRUE(csr.GetEdges(1).empty());
   EXPECT_TRUE(csr.GetEdges(2).empty());
@@ -49,10 +49,10 @@ TEST(TimestampCSR, ReadPbbsWeightedAdjacencyGraph) {
       "0\n2\n3\n3\n"  // only node 0 has 2 edges, node 1 has 1 edge
       "1\n2\n3\n"     // node 0 is connected to 1, 2, node 1 connected to 3
       "4\n5\n7\n");   // edges have weights of 4, 5, 7 respectively
-  CSR<W, Timestamp> csr;
+  CSR<W, Timestamp> csr(4);
   csr.ReadFromPbbs(chars);
   ASSERT_EQ(csr.n, 4);
-  ASSERT_EQ(csr.m(), 3);
+  ASSERT_EQ(csr.num_edges(), 3);
   EXPECT_EQ(csr.GetEdges(0).size(), 2);
   EXPECT_EQ(csr.GetEdges(1).size(), 1);
   EXPECT_TRUE(csr.GetEdges(2).empty());

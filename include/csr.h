@@ -13,14 +13,16 @@ class CSR {
  public:
   using Edge = TemporalEdge<WeightType, TemporalType>;
 
-  CSR() : n(0) {}
-  CSR(uintV n, const parlay::sequence<Edge>& edges) : n(n), edges(edges) {
-    Build();
-    // debug(offset);
-    // debug(edges);
+  CSR(uintV n_) : n(n_) {}
+
+  void Init(const parlay::sequence<Edge>& edges) {
+    this->edges = edges;
+    BuildCSR();
   }
 
-  uintV m() const { return edges.size(); }
+  uintV num_vertices() const { return n; }
+
+  size_t num_edges() const { return edges.size(); }
 
   parlay::sequence<Edge> GetEdges(uintV u) const {
     parlay::sequence<Edge> res(offset[u + 1] - offset[u]);
@@ -28,7 +30,8 @@ class CSR {
     return res;
   }
 
-  parlay::sequence<Edge> GetEdges(uintV u, std::function<bool(const Edge&)> f) const {
+  parlay::sequence<Edge> GetEdges(uintV u,
+                                  std::function<bool(const Edge&)> f) const {
     auto all_edges = GetEdges(u);
     return parlay::filter(all_edges, f);
   }
@@ -104,7 +107,7 @@ class CSR {
   parlay::sequence<uintV> offset;
   parlay::sequence<Edge> edges;
 
-  void Build() {
+  void BuildCSR() {
     offset.resize(n + 1);
     parlay::sort_inplace(edges, [](const Edge& a, const Edge& b) {
       return a.u < b.u || (a.u == b.u && a.temporal_info < b.temporal_info);
