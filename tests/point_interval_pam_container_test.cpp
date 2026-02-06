@@ -51,3 +51,16 @@ TEST(PointIntervalPamContainerTest, CompareCSR) {
     ASSERT_EQ(pam.GetEdges(i), csr.GetEdges(i));
   }
 }
+
+TEST(PointIntervalPamContainerTest, TemporalGraphWithPamContainer) {
+  using W = int;
+  int n = 100, m = 500;
+  parlay::sequence<TemporalTimestampEdge<W>> E =
+      RandomTemporalTimestampEdges<W>(n, m);
+
+  TemporalTimestampGraph<W> csr_graph(n, E);
+  TemporalTimestampGraph<W, PointIntervalPamContainer<W>> pam_graph(n, E);
+
+  ASSERT_EQ(pam_graph.num_vertices(), static_cast<uintV>(n));
+  ASSERT_EQ(pam_graph.num_edges(), csr_graph.num_edges());
+}

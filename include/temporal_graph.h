@@ -1,7 +1,7 @@
 #ifndef TEMPORAL_GRAPH_H_
 #define TEMPORAL_GRAPH_H_
 
-#include <set>
+#include <utility>
 
 #include "csr.h"
 #include "parlay/primitives.h"
@@ -18,37 +18,46 @@ class TemporalGraph {
 
   TemporalGraph(uintV n) : n(n) {};
   virtual uintV num_vertices() const = 0;
-  virtual uintV num_edges() const = 0;
+  virtual size_t num_edges() const = 0;
 };
 
 template <typename Weight>
+using DefaultTemporalTimestampContainer = CSR<Weight, Timestamp>;
+
+template <typename Weight,
+          typename Container = DefaultTemporalTimestampContainer<Weight>>
 class TemporalTimestampGraph : public TemporalGraph<Weight, Timestamp> {
  public:
   using typename TemporalGraph<Weight, Timestamp>::Edge;
 
   explicit TemporalTimestampGraph(uintV n)
-      : TemporalGraph<Weight, Timestamp>(n) {};
+      : TemporalGraph<Weight, Timestamp>(n), container_(n) {}
   explicit TemporalTimestampGraph(uintV n, const parlay::sequence<Edge>& edges)
-      : TemporalGraph<Weight, Timestamp>(n), csr(n, edges) {}
+      : TemporalGraph<Weight, Timestamp>(n), container_(n) {
+    container_.Init(edges);
+  }
 
-  parlay::sequence<Edge> GetEdges(uintV u) const { return csr.GetEdges(u); }
+  parlay::sequence<Edge> GetEdges(uintV u) const {
+    return container_.GetEdges(u);
+  }
 
   void ReadFromPbbsFile(const std::string& filename) {
-    csr.ReadFromPbbsFile(filename);
+    container_.ReadFromPbbsFile(filename);
   }
 
   // TODO: remove (just filter out what you want)
   template <typename Predicate>
   parlay::sequence<Edge> GetEdges(uintV u, Predicate f) const {
-    auto edges = csr.GetEdges(u);
+    auto edges = container_.GetEdges(u);
     return parlay::filter(edges, f);
   }
 
-  uintV num_vertices() const override { return csr.n; }
-  uintV num_edges() const override { return csr.m(); }
+  uintV num_vertices() const override { return this->n; }
+
+  size_t num_edges() const override { return container_.num_edges(); }
 
  private:
-  CSR<Weight, Timestamp> csr;
+  Container container_;
 };
 
 template <typename T = int>
