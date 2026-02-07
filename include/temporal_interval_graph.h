@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "interval_tree.h"
+#include "io.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
 #include "types.h"
@@ -299,8 +300,47 @@ class TemporalIntervalGraph {
 
     return csr;
   }
+
   StaticCSR ExportCSRAt(uintT t) const {
     return ExportCSRAt(t, [](const Edge&) { return true; });
+  }
+  // onepass
+  template <typename Predicate>
+  StaticCSR ExportCSRAtOnePass(uintT t, Predicate pred) const {
+    StaticCSR csr;
+    csr.n = n_;
+
+    // tmp adjacency per u (only v stored -> much smaller than Edge)
+    parlay::sequence<parlay::sequence<uintV>> tmp(n_);
+
+    parlay::parallel_for(0, n_, [&](size_t uu) {
+      uintV u = (uintV)uu;
+      parlay::sequence<uintV> local;
+      // Optional: reserve heuristic
+      local.reserve(16);
+      GetNeighborsAt(u, t, pred, [&](const Edge& e) { local.push_back(e.v); });
+      tmp[u] = std::move(local);
+    });
+
+    csr.offsets = parlay::sequence<size_t>(n_ + 1);
+    csr.offsets[0] = 0;
+    for (uintV u = 0; u < n_; u++) {
+      csr.offsets[u + 1] = csr.offsets[u] + tmp[u].size();
+    }
+
+    const size_t m_t = csr.offsets[n_];
+    csr.edges = parlay::sequence<uintV>::uninitialized(m_t);
+
+    parlay::parallel_for(0, n_, [&](size_t uu) {
+      uintV u = (uintV)uu;
+      size_t write = csr.offsets[u];
+      auto& local = tmp[u];
+      for (size_t i = 0; i < local.size(); i++) {
+        csr.edges[write + i] = local[i];
+      }
+    });
+
+    return csr;
   }
 
   // Brute-force snapshot export.
