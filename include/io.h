@@ -1,6 +1,12 @@
+#pragma once
+#include <fcntl.h>
+#include <parlay/primitives.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <cassert>
 #include <cstdint>
-#include <fcntl.h>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -8,13 +14,8 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <sys/mman.h>
-#include <sys/stat.h>
 #include <type_traits>
-#include <unistd.h>
 #include <vector>
-
-#include <parlay/primitives.h>
 
 namespace IO {
 
@@ -33,87 +34,121 @@ enum class DataType : uint8_t {
   FLOAT32 = 30,
   FLOAT64 = 31
 };
-template <DataType DT> struct CType;
+template <DataType DT>
+struct CType;
 
-template <> struct CType<DataType::NONE> { using type = empty; };
-template <> struct CType<DataType::UINT8> { using type = uint8_t; };
-template <> struct CType<DataType::UINT16> { using type = uint16_t; };
-template <> struct CType<DataType::UINT32> { using type = uint32_t; };
-template <> struct CType<DataType::UINT64> { using type = uint64_t; };
-template <> struct CType<DataType::INT8> { using type = int8_t; };
-template <> struct CType<DataType::INT16> { using type = int16_t; };
-template <> struct CType<DataType::INT32> { using type = int32_t; };
-template <> struct CType<DataType::INT64> { using type = int64_t; };
-template <> struct CType<DataType::FLOAT32> { using type = float; };
-template <> struct CType<DataType::FLOAT64> { using type = double; };
+template <>
+struct CType<DataType::NONE> {
+  using type = empty;
+};
+template <>
+struct CType<DataType::UINT8> {
+  using type = uint8_t;
+};
+template <>
+struct CType<DataType::UINT16> {
+  using type = uint16_t;
+};
+template <>
+struct CType<DataType::UINT32> {
+  using type = uint32_t;
+};
+template <>
+struct CType<DataType::UINT64> {
+  using type = uint64_t;
+};
+template <>
+struct CType<DataType::INT8> {
+  using type = int8_t;
+};
+template <>
+struct CType<DataType::INT16> {
+  using type = int16_t;
+};
+template <>
+struct CType<DataType::INT32> {
+  using type = int32_t;
+};
+template <>
+struct CType<DataType::INT64> {
+  using type = int64_t;
+};
+template <>
+struct CType<DataType::FLOAT32> {
+  using type = float;
+};
+template <>
+struct CType<DataType::FLOAT64> {
+  using type = double;
+};
 
 inline std::string data_type_to_string(DataType wt) {
   switch (wt) {
-  case DataType::NONE:
-    return "None";
-  case DataType::UINT8:
-    return "uint8_t";
-  case DataType::UINT16:
-    return "uint16_t";
-  case DataType::UINT32:
-    return "uint32_t";
-  case DataType::UINT64:
-    return "uint64_t";
-  case DataType::INT8:
-    return "int8_t";
-  case DataType::INT16:
-    return "int16_t";
-  case DataType::INT32:
-    return "int32_t";
-  case DataType::INT64:
-    return "int64_t";
-  case DataType::FLOAT32:
-    return "float";
-  case DataType::FLOAT64:
-    return "double";
+    case DataType::NONE:
+      return "None";
+    case DataType::UINT8:
+      return "uint8_t";
+    case DataType::UINT16:
+      return "uint16_t";
+    case DataType::UINT32:
+      return "uint32_t";
+    case DataType::UINT64:
+      return "uint64_t";
+    case DataType::INT8:
+      return "int8_t";
+    case DataType::INT16:
+      return "int16_t";
+    case DataType::INT32:
+      return "int32_t";
+    case DataType::INT64:
+      return "int64_t";
+    case DataType::FLOAT32:
+      return "float";
+    case DataType::FLOAT64:
+      return "double";
   }
 }
 inline constexpr uint64_t data_type_to_size(DataType wt) {
   switch (wt) {
-  case DataType::NONE:
-    return 0;
-  case DataType::UINT8:
-    return 1;
-  case DataType::UINT16:
-    return 2;
-  case DataType::UINT32:
-    return 4;
-  case DataType::UINT64:
-    return 8;
-  case DataType::INT8:
-    return 1;
-  case DataType::INT16:
-    return 2;
-  case DataType::INT32:
-    return 4;
-  case DataType::INT64:
-    return 8;
-  case DataType::FLOAT32:
-    return 4;
-  case DataType::FLOAT64:
-    return 8;
+    case DataType::NONE:
+      return 0;
+    case DataType::UINT8:
+      return 1;
+    case DataType::UINT16:
+      return 2;
+    case DataType::UINT32:
+      return 4;
+    case DataType::UINT64:
+      return 8;
+    case DataType::INT8:
+      return 1;
+    case DataType::INT16:
+      return 2;
+    case DataType::INT32:
+      return 4;
+    case DataType::INT64:
+      return 8;
+    case DataType::FLOAT32:
+      return 4;
+    case DataType::FLOAT64:
+      return 8;
   }
 }
 constexpr bool data_type_is_integer(DataType wt) {
   switch (wt) {
-  case DataType::NONE:
-  case DataType::UINT8:
-  case DataType::UINT16:
-  case DataType::UINT32:
-  case DataType::UINT64:
-  case DataType::INT8:
-  case DataType::INT16:
-  case DataType::INT32:
-  case DataType::INT64:
-    return true;
-  case DataType::FLOAT32:
-  case DataType::FLOAT64:
-    return false;
+    case DataType::NONE:
+    case DataType::UINT8:
+    case DataType::UINT16:
+    case DataType::UINT32:
+    case DataType::UINT64:
+    case DataType::INT8:
+    case DataType::INT16:
+    case DataType::INT32:
+    case DataType::INT64:
+      return true;
+    case DataType::FLOAT32:
+    case DataType::FLOAT64:
+      return false;
   }
 }
 
@@ -121,10 +156,10 @@ enum class UpdateInfo : uint8_t { INSERT = 0, DELETE = 1 };
 
 inline std::string update_info_to_string(UpdateInfo t) {
   switch (t) {
-  case UpdateInfo::INSERT:
-    return "INSERT";
-  case UpdateInfo::DELETE:
-    return "DELETE";
+    case UpdateInfo::INSERT:
+      return "INSERT";
+    case UpdateInfo::DELETE:
+      return "DELETE";
   }
 }
 
@@ -140,34 +175,34 @@ struct GraphHeader {
 
   GraphHeader() {}
 
-  GraphHeader(const std::string &filename) {
+  GraphHeader(const std::string& filename) {
     std::ifstream in(filename, std::ios::binary);
     if (!in) {
       std::cerr << "Could not open file";
       return;
     }
 
-    in.read(reinterpret_cast<char *>(&num_vertices), sizeof(num_vertices));
-    in.read(reinterpret_cast<char *>(&num_unique_edges),
+    in.read(reinterpret_cast<char*>(&num_vertices), sizeof(num_vertices));
+    in.read(reinterpret_cast<char*>(&num_unique_edges),
             sizeof(num_unique_edges));
-    in.read(reinterpret_cast<char *>(&total_updates), sizeof(total_updates));
+    in.read(reinterpret_cast<char*>(&total_updates), sizeof(total_updates));
 
     uint8_t signal;
-    in.read(reinterpret_cast<char *>(&signal), sizeof(uint8_t));
+    in.read(reinterpret_cast<char*>(&signal), sizeof(uint8_t));
     if_signal_graph = signal;
 
     uint8_t vertex_id, timestamp;
-    in.read(reinterpret_cast<char *>(&vertex_id), sizeof(uint8_t));
-    in.read(reinterpret_cast<char *>(&timestamp), sizeof(uint8_t));
+    in.read(reinterpret_cast<char*>(&vertex_id), sizeof(uint8_t));
+    in.read(reinterpret_cast<char*>(&timestamp), sizeof(uint8_t));
     vertex_id_type = static_cast<DataType>(vertex_id);
     timestamp_type = static_cast<DataType>(timestamp);
 
     uint8_t directed;
-    in.read(reinterpret_cast<char *>(&directed), sizeof(uint8_t));
+    in.read(reinterpret_cast<char*>(&directed), sizeof(uint8_t));
     if_directed = directed;
 
     uint8_t weight;
-    in.read(reinterpret_cast<char *>(&weight), sizeof(uint8_t));
+    in.read(reinterpret_cast<char*>(&weight), sizeof(uint8_t));
     weight_type = static_cast<DataType>(weight);
     return;
   }
@@ -192,7 +227,7 @@ struct GraphHeader {
 class InputGraph {
   GraphHeader header = {};
 
-  void *mapped = nullptr;
+  void* mapped = nullptr;
   bool valid;
   size_t filesize = -1;
   static constexpr uint64_t header_size = GraphHeader::header_size_in_bytes;
@@ -215,8 +250,8 @@ class InputGraph {
     return result;
   }
 
-public:
-  InputGraph(const std::string &filename) {
+ public:
+  InputGraph(const std::string& filename) {
     header = GraphHeader(filename);
     row_size = get_row_size();
     dest_offset = src_offset + data_type_to_size(header.vertex_id_type);
@@ -247,274 +282,276 @@ public:
       return;
     }
   }
-  template <typename type = void> uint64_t get_row_src(uint64_t i) {
+  template <typename type = void>
+  uint64_t get_row_src(uint64_t i) {
     if constexpr (std::is_same_v<type, uint32_t>) {
-      return *reinterpret_cast<uint32_t *>(static_cast<char *>(mapped) +
-                                           header.header_size_in_bytes +
-                                           row_size * i + src_offset);
-    }
-
-    switch (header.vertex_id_type) {
-    case DataType::UINT8:
-      return *reinterpret_cast<uint8_t *>(static_cast<char *>(mapped) +
+      return *reinterpret_cast<uint32_t*>(static_cast<char*>(mapped) +
                                           header.header_size_in_bytes +
                                           row_size * i + src_offset);
-    case DataType::UINT16:
-      return *reinterpret_cast<uint16_t *>(static_cast<char *>(mapped) +
-                                           header.header_size_in_bytes +
-                                           row_size * i + src_offset);
-    case DataType::UINT32:
-      return *reinterpret_cast<uint32_t *>(static_cast<char *>(mapped) +
-                                           header.header_size_in_bytes +
-                                           row_size * i + src_offset);
-    case DataType::UINT64:
-      return *reinterpret_cast<uint64_t *>(static_cast<char *>(mapped) +
-                                           header.header_size_in_bytes +
-                                           row_size * i + src_offset);
-    case DataType::NONE:
-    case DataType::INT8:
-    case DataType::INT16:
-    case DataType::INT32:
-    case DataType::INT64:
-    case DataType::FLOAT32:
-    case DataType::FLOAT64:
-      assert(false);
-      return 0;
-    }
-  }
-  template <typename type = void> uint64_t get_row_dest(uint64_t i) {
-    if constexpr (std::is_same_v<type, uint32_t>) {
-      return *reinterpret_cast<uint32_t *>(static_cast<char *>(mapped) +
-                                           header.header_size_in_bytes +
-                                           row_size * i + dest_offset);
     }
 
     switch (header.vertex_id_type) {
-    case DataType::UINT8:
-      return *reinterpret_cast<uint8_t *>(static_cast<char *>(mapped) +
+      case DataType::UINT8:
+        return *reinterpret_cast<uint8_t*>(static_cast<char*>(mapped) +
+                                           header.header_size_in_bytes +
+                                           row_size * i + src_offset);
+      case DataType::UINT16:
+        return *reinterpret_cast<uint16_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + src_offset);
+      case DataType::UINT32:
+        return *reinterpret_cast<uint32_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + src_offset);
+      case DataType::UINT64:
+        return *reinterpret_cast<uint64_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + src_offset);
+      case DataType::NONE:
+      case DataType::INT8:
+      case DataType::INT16:
+      case DataType::INT32:
+      case DataType::INT64:
+      case DataType::FLOAT32:
+      case DataType::FLOAT64:
+        assert(false);
+        return 0;
+    }
+  }
+  template <typename type = void>
+  uint64_t get_row_dest(uint64_t i) {
+    if constexpr (std::is_same_v<type, uint32_t>) {
+      return *reinterpret_cast<uint32_t*>(static_cast<char*>(mapped) +
                                           header.header_size_in_bytes +
                                           row_size * i + dest_offset);
-    case DataType::UINT16:
-      return *reinterpret_cast<uint16_t *>(static_cast<char *>(mapped) +
+    }
+
+    switch (header.vertex_id_type) {
+      case DataType::UINT8:
+        return *reinterpret_cast<uint8_t*>(static_cast<char*>(mapped) +
                                            header.header_size_in_bytes +
                                            row_size * i + dest_offset);
-    case DataType::UINT32:
-      return *reinterpret_cast<uint32_t *>(static_cast<char *>(mapped) +
-                                           header.header_size_in_bytes +
-                                           row_size * i + dest_offset);
-    case DataType::UINT64:
-      return *reinterpret_cast<uint64_t *>(static_cast<char *>(mapped) +
-                                           header.header_size_in_bytes +
-                                           row_size * i + dest_offset);
-    case DataType::NONE:
-    case DataType::INT8:
-    case DataType::INT16:
-    case DataType::INT32:
-    case DataType::INT64:
-    case DataType::FLOAT32:
-    case DataType::FLOAT64:
-      assert(false);
-      return 0;
+      case DataType::UINT16:
+        return *reinterpret_cast<uint16_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + dest_offset);
+      case DataType::UINT32:
+        return *reinterpret_cast<uint32_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + dest_offset);
+      case DataType::UINT64:
+        return *reinterpret_cast<uint64_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + dest_offset);
+      case DataType::NONE:
+      case DataType::INT8:
+      case DataType::INT16:
+      case DataType::INT32:
+      case DataType::INT64:
+      case DataType::FLOAT32:
+      case DataType::FLOAT64:
+        assert(false);
+        return 0;
     }
   }
   template <typename type = void>
   int64_t get_row_timestamp_integral(uint64_t i) {
     if constexpr (std::is_same_v<type, uint32_t>) {
-      return *reinterpret_cast<uint32_t *>(static_cast<char *>(mapped) +
-                                           header.header_size_in_bytes +
-                                           row_size * i + ts_offset);
+      return *reinterpret_cast<uint32_t*>(static_cast<char*>(mapped) +
+                                          header.header_size_in_bytes +
+                                          row_size * i + ts_offset);
     }
 
     switch (header.vertex_id_type) {
-    case DataType::UINT8:
-      return *reinterpret_cast<uint8_t *>(static_cast<char *>(mapped) +
+      case DataType::UINT8:
+        return *reinterpret_cast<uint8_t*>(static_cast<char*>(mapped) +
+                                           header.header_size_in_bytes +
+                                           row_size * i + ts_offset);
+      case DataType::UINT16:
+        return *reinterpret_cast<uint16_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + ts_offset);
+      case DataType::UINT32:
+        return *reinterpret_cast<uint32_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + ts_offset);
+      case DataType::UINT64:
+        return *reinterpret_cast<uint64_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + ts_offset);
+      case DataType::INT8:
+        return *reinterpret_cast<int8_t*>(static_cast<char*>(mapped) +
                                           header.header_size_in_bytes +
                                           row_size * i + ts_offset);
-    case DataType::UINT16:
-      return *reinterpret_cast<uint16_t *>(static_cast<char *>(mapped) +
+      case DataType::INT16:
+        return *reinterpret_cast<int16_t*>(static_cast<char*>(mapped) +
                                            header.header_size_in_bytes +
                                            row_size * i + ts_offset);
-    case DataType::UINT32:
-      return *reinterpret_cast<uint32_t *>(static_cast<char *>(mapped) +
+      case DataType::INT32:
+        return *reinterpret_cast<int32_t*>(static_cast<char*>(mapped) +
                                            header.header_size_in_bytes +
                                            row_size * i + ts_offset);
-    case DataType::UINT64:
-      return *reinterpret_cast<uint64_t *>(static_cast<char *>(mapped) +
+      case DataType::INT64:
+        return *reinterpret_cast<int64_t*>(static_cast<char*>(mapped) +
                                            header.header_size_in_bytes +
                                            row_size * i + ts_offset);
-    case DataType::INT8:
-      return *reinterpret_cast<int8_t *>(static_cast<char *>(mapped) +
+      case DataType::FLOAT32:
+        return *reinterpret_cast<float*>(static_cast<char*>(mapped) +
                                          header.header_size_in_bytes +
                                          row_size * i + ts_offset);
-    case DataType::INT16:
-      return *reinterpret_cast<int16_t *>(static_cast<char *>(mapped) +
+      case DataType::FLOAT64:
+        return *reinterpret_cast<double*>(static_cast<char*>(mapped) +
                                           header.header_size_in_bytes +
                                           row_size * i + ts_offset);
-    case DataType::INT32:
-      return *reinterpret_cast<int32_t *>(static_cast<char *>(mapped) +
-                                          header.header_size_in_bytes +
-                                          row_size * i + ts_offset);
-    case DataType::INT64:
-      return *reinterpret_cast<int64_t *>(static_cast<char *>(mapped) +
-                                          header.header_size_in_bytes +
-                                          row_size * i + ts_offset);
-    case DataType::FLOAT32:
-      return *reinterpret_cast<float *>(static_cast<char *>(mapped) +
-                                        header.header_size_in_bytes +
-                                        row_size * i + ts_offset);
-    case DataType::FLOAT64:
-      return *reinterpret_cast<double *>(static_cast<char *>(mapped) +
-                                         header.header_size_in_bytes +
-                                         row_size * i + ts_offset);
-    case DataType::NONE:
-      return i;
+      case DataType::NONE:
+        return i;
     }
   }
   double get_row_timestamp_floating_point(uint64_t i) {
     switch (header.vertex_id_type) {
-    case DataType::UINT8:
-      return *reinterpret_cast<uint8_t *>(static_cast<char *>(mapped) +
+      case DataType::UINT8:
+        return *reinterpret_cast<uint8_t*>(static_cast<char*>(mapped) +
+                                           header.header_size_in_bytes +
+                                           row_size * i + ts_offset);
+      case DataType::UINT16:
+        return *reinterpret_cast<uint16_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + ts_offset);
+      case DataType::UINT32:
+        return *reinterpret_cast<uint32_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + ts_offset);
+      case DataType::UINT64:
+        return *reinterpret_cast<uint64_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + ts_offset);
+      case DataType::INT8:
+        return *reinterpret_cast<int8_t*>(static_cast<char*>(mapped) +
                                           header.header_size_in_bytes +
                                           row_size * i + ts_offset);
-    case DataType::UINT16:
-      return *reinterpret_cast<uint16_t *>(static_cast<char *>(mapped) +
+      case DataType::INT16:
+        return *reinterpret_cast<int16_t*>(static_cast<char*>(mapped) +
                                            header.header_size_in_bytes +
                                            row_size * i + ts_offset);
-    case DataType::UINT32:
-      return *reinterpret_cast<uint32_t *>(static_cast<char *>(mapped) +
+      case DataType::INT32:
+        return *reinterpret_cast<int32_t*>(static_cast<char*>(mapped) +
                                            header.header_size_in_bytes +
                                            row_size * i + ts_offset);
-    case DataType::UINT64:
-      return *reinterpret_cast<uint64_t *>(static_cast<char *>(mapped) +
+      case DataType::INT64:
+        return *reinterpret_cast<int64_t*>(static_cast<char*>(mapped) +
                                            header.header_size_in_bytes +
                                            row_size * i + ts_offset);
-    case DataType::INT8:
-      return *reinterpret_cast<int8_t *>(static_cast<char *>(mapped) +
+      case DataType::FLOAT32:
+        return *reinterpret_cast<float*>(static_cast<char*>(mapped) +
                                          header.header_size_in_bytes +
                                          row_size * i + ts_offset);
-    case DataType::INT16:
-      return *reinterpret_cast<int16_t *>(static_cast<char *>(mapped) +
+      case DataType::FLOAT64:
+        return *reinterpret_cast<double*>(static_cast<char*>(mapped) +
                                           header.header_size_in_bytes +
                                           row_size * i + ts_offset);
-    case DataType::INT32:
-      return *reinterpret_cast<int32_t *>(static_cast<char *>(mapped) +
-                                          header.header_size_in_bytes +
-                                          row_size * i + ts_offset);
-    case DataType::INT64:
-      return *reinterpret_cast<int64_t *>(static_cast<char *>(mapped) +
-                                          header.header_size_in_bytes +
-                                          row_size * i + ts_offset);
-    case DataType::FLOAT32:
-      return *reinterpret_cast<float *>(static_cast<char *>(mapped) +
-                                        header.header_size_in_bytes +
-                                        row_size * i + ts_offset);
-    case DataType::FLOAT64:
-      return *reinterpret_cast<double *>(static_cast<char *>(mapped) +
-                                         header.header_size_in_bytes +
-                                         row_size * i + ts_offset);
-    case DataType::NONE:
-      return i;
+      case DataType::NONE:
+        return i;
     }
   }
   int64_t get_row_weight_integral(uint64_t i) {
     switch (header.vertex_id_type) {
-    case DataType::UINT8:
-      return *reinterpret_cast<uint8_t *>(static_cast<char *>(mapped) +
+      case DataType::UINT8:
+        return *reinterpret_cast<uint8_t*>(static_cast<char*>(mapped) +
+                                           header.header_size_in_bytes +
+                                           row_size * i + weight_offset);
+      case DataType::UINT16:
+        return *reinterpret_cast<uint16_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + weight_offset);
+      case DataType::UINT32:
+        return *reinterpret_cast<uint32_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + weight_offset);
+      case DataType::UINT64:
+        return *reinterpret_cast<uint64_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + weight_offset);
+      case DataType::INT8:
+        return *reinterpret_cast<int8_t*>(static_cast<char*>(mapped) +
                                           header.header_size_in_bytes +
                                           row_size * i + weight_offset);
-    case DataType::UINT16:
-      return *reinterpret_cast<uint16_t *>(static_cast<char *>(mapped) +
+      case DataType::INT16:
+        return *reinterpret_cast<int16_t*>(static_cast<char*>(mapped) +
                                            header.header_size_in_bytes +
                                            row_size * i + weight_offset);
-    case DataType::UINT32:
-      return *reinterpret_cast<uint32_t *>(static_cast<char *>(mapped) +
+      case DataType::INT32:
+        return *reinterpret_cast<int32_t*>(static_cast<char*>(mapped) +
                                            header.header_size_in_bytes +
                                            row_size * i + weight_offset);
-    case DataType::UINT64:
-      return *reinterpret_cast<uint64_t *>(static_cast<char *>(mapped) +
+      case DataType::INT64:
+        return *reinterpret_cast<int64_t*>(static_cast<char*>(mapped) +
                                            header.header_size_in_bytes +
                                            row_size * i + weight_offset);
-    case DataType::INT8:
-      return *reinterpret_cast<int8_t *>(static_cast<char *>(mapped) +
+      case DataType::FLOAT32:
+        return *reinterpret_cast<float*>(static_cast<char*>(mapped) +
                                          header.header_size_in_bytes +
                                          row_size * i + weight_offset);
-    case DataType::INT16:
-      return *reinterpret_cast<int16_t *>(static_cast<char *>(mapped) +
+      case DataType::FLOAT64:
+        return *reinterpret_cast<double*>(static_cast<char*>(mapped) +
                                           header.header_size_in_bytes +
                                           row_size * i + weight_offset);
-    case DataType::INT32:
-      return *reinterpret_cast<int32_t *>(static_cast<char *>(mapped) +
-                                          header.header_size_in_bytes +
-                                          row_size * i + weight_offset);
-    case DataType::INT64:
-      return *reinterpret_cast<int64_t *>(static_cast<char *>(mapped) +
-                                          header.header_size_in_bytes +
-                                          row_size * i + weight_offset);
-    case DataType::FLOAT32:
-      return *reinterpret_cast<float *>(static_cast<char *>(mapped) +
-                                        header.header_size_in_bytes +
-                                        row_size * i + weight_offset);
-    case DataType::FLOAT64:
-      return *reinterpret_cast<double *>(static_cast<char *>(mapped) +
-                                         header.header_size_in_bytes +
-                                         row_size * i + weight_offset);
-    case DataType::NONE:
-      return 1;
+      case DataType::NONE:
+        return 1;
     }
   }
   double get_row_weight_floating_point(uint64_t i) {
     switch (header.vertex_id_type) {
-    case DataType::UINT8:
-      return *reinterpret_cast<uint8_t *>(static_cast<char *>(mapped) +
+      case DataType::UINT8:
+        return *reinterpret_cast<uint8_t*>(static_cast<char*>(mapped) +
+                                           header.header_size_in_bytes +
+                                           row_size * i + weight_offset);
+      case DataType::UINT16:
+        return *reinterpret_cast<uint16_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + weight_offset);
+      case DataType::UINT32:
+        return *reinterpret_cast<uint32_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + weight_offset);
+      case DataType::UINT64:
+        return *reinterpret_cast<uint64_t*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + weight_offset);
+      case DataType::INT8:
+        return *reinterpret_cast<int8_t*>(static_cast<char*>(mapped) +
                                           header.header_size_in_bytes +
                                           row_size * i + weight_offset);
-    case DataType::UINT16:
-      return *reinterpret_cast<uint16_t *>(static_cast<char *>(mapped) +
+      case DataType::INT16:
+        return *reinterpret_cast<int16_t*>(static_cast<char*>(mapped) +
                                            header.header_size_in_bytes +
                                            row_size * i + weight_offset);
-    case DataType::UINT32:
-      return *reinterpret_cast<uint32_t *>(static_cast<char *>(mapped) +
+      case DataType::INT32:
+        return *reinterpret_cast<int32_t*>(static_cast<char*>(mapped) +
                                            header.header_size_in_bytes +
                                            row_size * i + weight_offset);
-    case DataType::UINT64:
-      return *reinterpret_cast<uint64_t *>(static_cast<char *>(mapped) +
+      case DataType::INT64:
+        return *reinterpret_cast<int64_t*>(static_cast<char*>(mapped) +
                                            header.header_size_in_bytes +
                                            row_size * i + weight_offset);
-    case DataType::INT8:
-      return *reinterpret_cast<int8_t *>(static_cast<char *>(mapped) +
+      case DataType::FLOAT32:
+        return *reinterpret_cast<float*>(static_cast<char*>(mapped) +
                                          header.header_size_in_bytes +
                                          row_size * i + weight_offset);
-    case DataType::INT16:
-      return *reinterpret_cast<int16_t *>(static_cast<char *>(mapped) +
+      case DataType::FLOAT64:
+        return *reinterpret_cast<double*>(static_cast<char*>(mapped) +
                                           header.header_size_in_bytes +
                                           row_size * i + weight_offset);
-    case DataType::INT32:
-      return *reinterpret_cast<int32_t *>(static_cast<char *>(mapped) +
-                                          header.header_size_in_bytes +
-                                          row_size * i + weight_offset);
-    case DataType::INT64:
-      return *reinterpret_cast<int64_t *>(static_cast<char *>(mapped) +
-                                          header.header_size_in_bytes +
-                                          row_size * i + weight_offset);
-    case DataType::FLOAT32:
-      return *reinterpret_cast<float *>(static_cast<char *>(mapped) +
-                                        header.header_size_in_bytes +
-                                        row_size * i + weight_offset);
-    case DataType::FLOAT64:
-      return *reinterpret_cast<double *>(static_cast<char *>(mapped) +
-                                         header.header_size_in_bytes +
-                                         row_size * i + weight_offset);
-    case DataType::NONE:
-      return 1;
+      case DataType::NONE:
+        return 1;
     }
   }
   UpdateInfo get_row_info(uint64_t i) {
     if (header.if_signal_graph) {
       return UpdateInfo::INSERT;
     } else {
-      return *reinterpret_cast<UpdateInfo *>(static_cast<char *>(mapped) +
-                                             header.header_size_in_bytes +
-                                             row_size * i + info_offset);
+      return *reinterpret_cast<UpdateInfo*>(static_cast<char*>(mapped) +
+                                            header.header_size_in_bytes +
+                                            row_size * i + info_offset);
     }
   }
   ~InputGraph() { munmap(mapped, filesize); }
@@ -554,7 +591,7 @@ template <typename node_type, typename timestamp_type>
 static std::pair<
     parlay::sequence<std::tuple<node_type, node_type, timestamp_type>>,
     node_type>
-get_unweighted_graph_edges_signal(const std::string &filename, bool shuffle,
+get_unweighted_graph_edges_signal(const std::string& filename, bool shuffle,
                                   int64_t max_edges_to_read) {
   IO::InputGraph graph(filename);
   uint64_t total_updates = graph.total_updates();
@@ -568,7 +605,7 @@ get_unweighted_graph_edges_signal(const std::string &filename, bool shuffle,
             graph.get_row_timestamp_integral<timestamp_type>(i));
       });
   parlay::integer_sort_inplace(edges,
-                               [](auto const &t1) { return std::get<2>(t1); });
+                               [](auto const& t1) { return std::get<2>(t1); });
   if (shuffle) {
     std::random_device rd;
     std::default_random_engine rng(rd());
@@ -584,7 +621,7 @@ get_unweighted_graph_edges_signal(const std::string &filename, bool shuffle,
       std::get<2>(edges[i]) = dist(rng);
     }
     parlay::integer_sort_inplace(
-        edges, [](auto const &t1) { return std::get<2>(t1); });
+        edges, [](auto const& t1) { return std::get<2>(t1); });
   }
   return std::make_pair(edges, graph.num_vertices());
 }
@@ -593,21 +630,21 @@ template <typename node_type, typename timestamp_type>
 static parlay::sequence<
     std::tuple<node_type, node_type, UpdateInfo, timestamp_type>>
 turn_signal_into_windowed(
-    parlay::sequence<std::tuple<node_type, node_type, timestamp_type>>
-        &signal_edges,
+    parlay::sequence<std::tuple<node_type, node_type, timestamp_type>>&
+        signal_edges,
     uint64_t window_size) {
   timestamp_type end_time = std::get<2>(signal_edges.back());
   auto pairs = parlay::delayed_map(
       signal_edges,
-      [](std::tuple<node_type, node_type, timestamp_type> &edges) {
+      [](std::tuple<node_type, node_type, timestamp_type>& edges) {
         return std::make_pair(
             std::make_pair(std::get<0>(edges), std::get<1>(edges)),
             std::get<2>(edges));
       });
   auto groups = parlay::group_by_key(pairs);
   auto output_2d = parlay::map(groups, [window_size,
-                                        end_time](auto &key_sequence_pair) {
-    auto &[key, sequence] = key_sequence_pair;
+                                        end_time](auto& key_sequence_pair) {
+    auto& [key, sequence] = key_sequence_pair;
     auto [src, dest] = key;
     parlay::integer_sort_inplace(sequence);
     parlay::sequence<
@@ -632,14 +669,14 @@ turn_signal_into_windowed(
     return updates_for_edge;
   });
   return parlay::integer_sort(parlay::flatten(output_2d),
-                              [](auto const &t1) { return std::get<3>(t1); });
+                              [](auto const& t1) { return std::get<3>(t1); });
 }
 
 template <typename node_type, typename timestamp_type>
 static std::pair<parlay::sequence<std::tuple<node_type, node_type, UpdateInfo,
                                              timestamp_type>>,
                  node_type>
-get_unweighted_graph_edges(const std::string &filename, bool shuffle,
+get_unweighted_graph_edges(const std::string& filename, bool shuffle,
                            int64_t max_edges_to_read) {
   IO::InputGraph graph(filename);
   uint64_t total_updates = graph.total_updates();
@@ -664,7 +701,7 @@ get_unweighted_graph_edges(const std::string &filename, bool shuffle,
       });
 
   edges = parlay::integer_sort(edges,
-                               [](auto const &t1) { return std::get<3>(t1); });
+                               [](auto const& t1) { return std::get<3>(t1); });
 
   parlay::random_generator gen;
   std::uniform_int_distribution<timestamp_type> dis(std::get<3>(edges[1]),
@@ -672,7 +709,7 @@ get_unweighted_graph_edges(const std::string &filename, bool shuffle,
 
   auto pairs = parlay::delayed_map(
       edges,
-      [](std::tuple<node_type, node_type, UpdateInfo, timestamp_type> &edges) {
+      [](std::tuple<node_type, node_type, UpdateInfo, timestamp_type>& edges) {
         return std::make_pair(
             std::make_pair(std::get<0>(edges), std::get<1>(edges)),
             std::make_pair(std::get<3>(edges), std::get<2>(edges)));
@@ -680,28 +717,28 @@ get_unweighted_graph_edges(const std::string &filename, bool shuffle,
   auto groups = parlay::group_by_key(pairs);
   auto output_2d = parlay::tabulate(groups.size(), [&](size_t i) {
     auto r = gen[i];
-    auto &[key, sequence] = groups[i];
+    auto& [key, sequence] = groups[i];
     auto [src, dest] = key;
     parlay::integer_sort_inplace(sequence,
-                                 [](auto const &a) { return std::get<0>(a); });
+                                 [](auto const& a) { return std::get<0>(a); });
     parlay::sequence<
         std::tuple<node_type, node_type, UpdateInfo, timestamp_type>>
         updates_for_edge;
     UpdateInfo last_operation = UpdateInfo::DELETE;
-    for (auto &[ts, op] : sequence) {
+    for (auto& [ts, op] : sequence) {
       if (op != last_operation) {
         updates_for_edge.emplace_back(src, dest, op, ts);
         last_operation = op;
       }
     }
     if (shuffle) {
-      for (auto &[s, d, op, ts] : updates_for_edge) {
+      for (auto& [s, d, op, ts] : updates_for_edge) {
         ts = dis(r);
       }
       parlay::integer_sort_inplace(
-          updates_for_edge, [](auto const &a) { return std::get<3>(a); });
+          updates_for_edge, [](auto const& a) { return std::get<3>(a); });
       auto next_op = UpdateInfo::INSERT;
-      for (auto &[s, d, op, ts] : updates_for_edge) {
+      for (auto& [s, d, op, ts] : updates_for_edge) {
         op = next_op;
         if (op == UpdateInfo::INSERT) {
           next_op = UpdateInfo::DELETE;
@@ -714,8 +751,8 @@ get_unweighted_graph_edges(const std::string &filename, bool shuffle,
   });
 
   edges = parlay::integer_sort(parlay::flatten(output_2d),
-                               [](auto const &t1) { return std::get<3>(t1); });
+                               [](auto const& t1) { return std::get<3>(t1); });
   return {edges, graph.num_vertices()};
 }
 
-} // namespace IO
+}  // namespace IO
