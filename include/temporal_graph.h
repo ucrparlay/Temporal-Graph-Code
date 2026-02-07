@@ -1,24 +1,88 @@
 #ifndef TEMPORAL_GRAPH_H_
 #define TEMPORAL_GRAPH_H_
 
+#include <algorithm>
+#include <fstream>
+#include <string>
+#include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "csr.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
+#include "predicate.h"
 #include "temporal_edge.h"
 #include "types.h"
 
-template <typename Weight, typename TemporalInfo>
+using VertexSet = parlay::sequence<uintV>;
+template <typename Edge>
+using EdgeSet = parlay::sequence<Edge>;
+
+template <typename Weight, typename TemporalInfo,
+          typename Container = CSR<Weight, TemporalInfo>>
 class TemporalGraph {
  public:
   using Edge = TemporalEdge<Weight, TemporalInfo>;
+  using Predicate = TemporalPredicate<TemporalInfo, Edge>;
+  using PredicateKind = typename Predicate::Kind;
 
-  uintV n;
+  explicit TemporalGraph(uintV n) : n_(n), container_(n) {}
 
-  TemporalGraph(uintV n) : n(n) {};
-  virtual uintV num_vertices() const = 0;
-  virtual size_t num_edges() const = 0;
+  TemporalGraph(uintV n, const EdgeSet<Edge>& edges) : n_(n), container_(n) {
+    container_.init(edges);
+  }
+
+  uintV num_vertices() const { return n_; }
+
+  size_t num_edges() const { return container_.num_edges(); }
+
+  size_t num_neighbors(uintV u, const std::vector<Predicate>& predicates) const {
+    return container_.num_neighbors(u, predicates);
+  }
+
+  EdgeSet<Edge> get_edges(uintV u, const std::vector<Predicate>& predicates) const {
+    return container_.query(u, predicates);
+  }
+
+  EdgeSet<Edge> get_edges(uintV u) const { return container_.get_edges(u); }
+
+  template <typename Func>
+  auto vertex_map(const VertexSet& vertex_set, Func func) const
+      -> parlay::sequence<std::decay_t<decltype(func(uintV{}))>> {
+    using Out = std::decay_t<decltype(func(uintV{}))>;
+    return parlay::map(vertex_set, [&](uintV u) { return static_cast<Out>(func(u)); });
+  }
+
+  template <typename Func>
+  auto edge_map(const EdgeSet<Edge>& edge_set, Func func) const
+      -> parlay::sequence<std::decay_t<decltype(func(std::declval<Edge>()))>> {
+    using Out = std::decay_t<decltype(func(std::declval<Edge>()))>;
+    return parlay::map(edge_set,
+                       [&](const Edge& e) { return static_cast<Out>(func(e)); });
+  }
+
+  std::vector<PredicateKind> supported_predicates() const {
+    return container_.supported_predicates();
+  }
+
+  // Compatibility wrappers with previous API names.
+  EdgeSet<Edge> GetEdges(uintV u) const { return get_edges(u); }
+
+  template <typename Fn>
+  EdgeSet<Edge> GetEdges(uintV u, Fn f) const {
+    auto all = get_edges(u);
+    return parlay::filter(all, f);
+  }
+
+  void ReadFromPbbsFile(const std::string& filename) {
+    container_.ReadFromPbbsFile(filename);
+    n_ = container_.num_vertices();
+  }
+
+ private:
+  uintV n_;
+  Container container_;
 };
 
 template <typename Weight>
@@ -26,43 +90,14 @@ using DefaultTemporalTimestampContainer = CSR<Weight, Timestamp>;
 
 template <typename Weight,
           typename Container = DefaultTemporalTimestampContainer<Weight>>
-class TemporalTimestampGraph : public TemporalGraph<Weight, Timestamp> {
- public:
-  using typename TemporalGraph<Weight, Timestamp>::Edge;
+using TemporalTimestampGraph = TemporalGraph<Weight, Timestamp, Container>;
 
-  explicit TemporalTimestampGraph(uintV n)
-      : TemporalGraph<Weight, Timestamp>(n), container_(n) {}
-  explicit TemporalTimestampGraph(uintV n, const parlay::sequence<Edge>& edges)
-      : TemporalGraph<Weight, Timestamp>(n), container_(n) {
-    container_.Init(edges);
-  }
-
-  parlay::sequence<Edge> GetEdges(uintV u) const {
-    return container_.GetEdges(u);
-  }
-
-  void ReadFromPbbsFile(const std::string& filename) {
-    container_.ReadFromPbbsFile(filename);
-  }
-
-  // TODO: remove (just filter out what you want)
-  template <typename Predicate>
-  parlay::sequence<Edge> GetEdges(uintV u, Predicate f) const {
-    auto edges = container_.GetEdges(u);
-    return parlay::filter(edges, f);
-  }
-
-  uintV num_vertices() const override { return this->n; }
-
-  size_t num_edges() const override { return container_.num_edges(); }
-
- private:
-  Container container_;
-};
+template <typename Weight, typename Container = CSR<Weight, TimeInterval>>
+using TemporalIntervalGraphGeneric = TemporalGraph<Weight, TimeInterval, Container>;
 
 template <typename T = int>
-std::pair<uintV, parlay::sequence<TemporalEdge<int, uintT>>>
-ReadTemporalGraphFromTxt(const std::string& filename) {
+std::pair<uintV, parlay::sequence<TemporalEdge<int, uintT>>> ReadTemporalGraphFromTxt(
+    const std::string& filename) {
   std::ifstream ifs(filename);
   uintV u, v;
   uintT timestamp;
