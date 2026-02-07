@@ -1,10 +1,13 @@
 #ifndef CSR_H_
 #define CSR_H_
 
+#include <type_traits>
+
 #include "debug.h"
 #include "parlay/io.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
+#include "predicate.h"
 #include "temporal_edge.h"
 #include "types.h"
 
@@ -12,6 +15,8 @@ template <typename WeightType, typename TemporalType>
 class CSR {
  public:
   using Edge = TemporalEdge<WeightType, TemporalType>;
+  using Predicate = TemporalPredicate<TemporalType, Edge>;
+  using PredicateKind = typename Predicate::Kind;
 
   CSR(uintV n_) : n(n_) {}
 
@@ -19,6 +24,7 @@ class CSR {
     this->edges = edges;
     BuildCSR();
   }
+  void init(const parlay::sequence<Edge>& edge_set) { Init(edge_set); }
 
   uintV num_vertices() const { return n; }
 
@@ -34,6 +40,34 @@ class CSR {
                                   std::function<bool(const Edge&)> f) const {
     auto all_edges = GetEdges(u);
     return parlay::filter(all_edges, f);
+  }
+  parlay::sequence<Edge> get_edges(uintV u) const { return GetEdges(u); }
+
+  parlay::sequence<Edge> query(uintV u,
+                               const std::vector<Predicate>& predicates) const {
+    if (predicates.empty()) return GetEdges(u);
+    auto all_edges = GetEdges(u);
+    return parlay::filter(all_edges, [&](const Edge& e) {
+      return MatchAllPredicates(predicates, e);
+    });
+  }
+
+  size_t num_neighbors(uintV u, const std::vector<Predicate>& predicates) const {
+    return query(u, predicates).size();
+  }
+
+  std::vector<PredicateKind> supported_predicates() const {
+    if constexpr (std::is_same_v<TemporalType, Timestamp>) {
+      return {PredicateKind::kGreaterThan, PredicateKind::kLessThan,
+              PredicateKind::kEqual, PredicateKind::kGreaterThanOrEqual,
+              PredicateKind::kLessThanOrEqual, PredicateKind::kBetween};
+    } else if constexpr (std::is_same_v<TemporalType, TimeInterval>) {
+      return {PredicateKind::kLGreaterThan, PredicateKind::kLLessThan,
+              PredicateKind::kRGreaterThan, PredicateKind::kRLessThan,
+              PredicateKind::kCover};
+    } else {
+      return {};
+    }
   }
 
   void ReadFromPbbsFile(const std::string& filename) {

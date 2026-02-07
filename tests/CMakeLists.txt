@@ -7,6 +7,7 @@ set(test_sources
     point_interval_pam_container_test.cpp
     interval_tree_test.cpp
     temporal_interval_graph_test.cpp
+    temporal_graph_api_test.cpp
 )
 
 add_executable(run_tests ${test_sources})
