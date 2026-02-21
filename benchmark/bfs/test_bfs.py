@@ -16,7 +16,8 @@ import matplotlib.pyplot as plt
 METRICS = [
     "online_interval_bfs_s",
     "online_hybrid_bfs_s",
-    "online_bruteforce_bfs_s",
+   # "online_bruteforce_bfs_s",
+    "online_hybrid_flattened_bfs_s",
     "static_bfs_on_csr_s",
 ]
 
@@ -67,7 +68,7 @@ def run_once(
     # force baselines needed for plotting
     cmd.append("--run_online_bruteforce=true")
     # keep brute snapshot baseline on (in-memory) so static BFS metric exists anyway
-    cmd.append("--run_bruteforce_snapshot=true")
+    #cmd.append("--run_bruteforce_snapshot=true")
     # enable hybrid online bfs (so avg_online_hybrid_bfs_s is present)
     if "hybrid_degree_threshold" not in args_fixed:
         cmd.append("--hybrid_degree_threshold=256")

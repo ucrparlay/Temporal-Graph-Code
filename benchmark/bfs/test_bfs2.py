@@ -15,6 +15,7 @@ import matplotlib.pyplot as plt
 METRICS = [
     "online_interval_bfs_s",
     "online_hybrid_bfs_s",
+    "online_hybrid_flattened_bfs_s",
     "online_bruteforce_bfs_s",
     "static_bfs_on_csr_s",
 ]
@@ -43,7 +44,7 @@ def run_once_dataset(
 
     cmd.append(f"--dataset_bin={str(dataset_path)}")
 
-    # force baselines needed for plotting
+    # force baselines needed for plotting 
     cmd.append("--run_online_bruteforce=true")
     cmd.append("--run_bruteforce_snapshot=true")
     if "hybrid_degree_threshold" not in args_fixed:
@@ -109,7 +110,7 @@ def run_once_dataset(
 
 
 def plot_grouped_bars(df: pd.DataFrame, out_path: Path, normalize: bool):
-
+  
     datasets = df["dataset"].tolist()
     x = np.arange(len(datasets), dtype=float)
 
@@ -181,9 +182,10 @@ def main():
     else:
         ds_list = [
             "antarctica.bin",
-            "central-america.bin",
-            "australia-oceania.bin",
-            #"south-america.bin",
+           # "central-america.bin",
+           # "australia-oceania.bin",
+          #  "south-america.bin",
+             "wikipedia.bin"
             # "yyy.bin",
         ]
 

@@ -595,7 +595,7 @@ get_unweighted_graph_edges_signal(const std::string& filename, bool shuffle,
                                   int64_t max_edges_to_read) {
   IO::InputGraph graph(filename);
   uint64_t total_updates = graph.total_updates();
-  if (max_edges_to_read > 0 && max_edges_to_read < total_updates) {
+  if (max_edges_to_read > 0 && max_edges_to_read <total_updates) {
     total_updates = max_edges_to_read;
   }
   parlay::sequence<std::tuple<node_type, node_type, timestamp_type>> edges =

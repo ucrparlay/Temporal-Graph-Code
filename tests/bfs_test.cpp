@@ -1,4 +1,4 @@
-#include "../benchmark/bfs.h"
+#include "../benchmark/bfs/bfs.h"
 
 #include <gtest/gtest.h>
 
