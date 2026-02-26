@@ -107,14 +107,18 @@ void WritePbbsAdjacencyGraph(const std::string& path, const CSR& csr) {
 // Static BFS on CSR snapshot (outgoing adjacency).
 template <class CSR>
 size_t StaticBFS(uintV source, const CSR& csr) {
-  auto enum_neighbors = [&](uintV u, auto&& emit) {
-    size_t l = csr.offsets[u];
-    size_t r = csr.offsets[u + 1];
-    for (size_t i = l; i < r; i++) emit(csr.edges[i]);
+  auto count_neighbors = [&](uintV u) -> size_t {
+    return (size_t)(csr.offsets[u + 1] - csr.offsets[u]);
   };
-  return BFSCore(source, csr.n, enum_neighbors);
-}
 
+  auto fill_neighbors = [&](uintV u, uintV* out) {
+    size_t l = (size_t)csr.offsets[u];
+    size_t r = (size_t)csr.offsets[u + 1];
+    for (size_t i = l; i < r; i++) *out++ = csr.edges[i];
+  };
+
+  return BFSCore_Flattened(source, csr.n, count_neighbors, fill_neighbors);
+}
 
 // Online BFS via TemporalGraph neighbor queries.
 // FAST: for_each_edge (no allocations).
@@ -137,6 +141,7 @@ size_t OnlineBFS_Tree(uintV source, const Graph& G, uintT t, PredFn pred_fun) {
 // Online BFS via brute-force scanning of adjacency lists.
 template <typename Graph, typename PredFn>
 size_t OnlineBFS_Brute(uintV source, const Graph& G, uintT t, PredFn pred_fun) {
+  
   auto enum_neighbors = [&](uintV u, auto&& emit) {
     const auto& all = G.get_edges_ref(u);
     for (const auto& e : all) {

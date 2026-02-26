@@ -182,8 +182,8 @@ def main():
     else:
         ds_list = [
             "antarctica.bin",
-           # "central-america.bin",
-           # "australia-oceania.bin",
+            "central-america.bin",
+            "australia-oceania.bin",
           #  "south-america.bin",
              "wikipedia.bin"
             # "yyy.bin",

@@ -103,15 +103,13 @@ size_t BFSCore_Flattened(uintV source, uintV n,
     const size_t F = frontier.size();
 
     // Pass A: count degrees for each frontier vertex
-    parlay::sequence<size_t> deg(F);
+    parlay::sequence<size_t> offsets(F+1);
+    offsets[0] = 0;
     parlay::parallel_for(0, F, [&](size_t i) {
-      deg[i] = count_neighbors(frontier[i]);
+      offsets[i+1] = count_neighbors(frontier[i]);
     });
 
-    // Prefix sum offsets (swap to parlay::scan if needed)
-    parlay::sequence<size_t> offsets(F + 1);
-    offsets[0] = 0;
-    for (size_t i = 0; i < F; i++) offsets[i + 1] = offsets[i] + deg[i];
+    parlay::scan_inclusive_inplace(offsets);
 
     // Allocate flat neighbor buffer
     parlay::sequence<uintV> flat =
