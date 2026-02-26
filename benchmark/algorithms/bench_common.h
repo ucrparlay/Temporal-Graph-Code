@@ -1,0 +1,114 @@
+#pragma once
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "gflags/gflags.h"
+#include "io.h"
+#include "parlay/primitives.h"
+#include "parlay/sequence.h"
+#include "temporal_graph.h"
+#include "utils/atomic.h"
+
+// --------------- Common gflags ---------------
+
+DEFINE_string(input, "", "path to input graph file (.txt or .bin)");
+DEFINE_string(format, "txt", "input format: 'txt' or 'bin'");
+DEFINE_uint32(ts_start, 0, "temporal window start timestamp");
+DEFINE_uint32(ts_end, UINT32_MAX, "temporal window end timestamp");
+DEFINE_uint32(source, 0, "source vertex (for BFS, SSSP)");
+DEFINE_uint32(rounds, 5, "number of benchmark rounds");
+DEFINE_bool(bidirectional, true, "add reverse edges for undirected semantics");
+
+// --------------- Type aliases ---------------
+
+using Weight = int;
+using TGraph = TemporalTimestampGraph<Weight, CSR<Weight, Timestamp>>;
+using TEdge = TemporalEdge<Weight, Timestamp>;
+using Pred = TemporalPredicate<Timestamp, TEdge>;
+
+// Sentinel for "no vertex" in edge_map results.
+constexpr uintV kNoVertex = UINT32_MAX;
+
+// --------------- Timer ---------------
+
+using Clock = std::chrono::steady_clock;
+
+inline double SecondsSince(Clock::time_point t0, Clock::time_point t1) {
+  return std::chrono::duration<double>(t1 - t0).count();
+}
+
+// --------------- Predicate builder ---------------
+
+inline std::vector<Pred> MakeWindowPredicates(Timestamp ts_start,
+                                              Timestamp ts_end) {
+  return {Pred::Between(ts_start, ts_end)};
+}
+
+// --------------- Graph loading ---------------
+
+inline TGraph LoadTimestampGraph() {
+  if (FLAGS_input.empty()) {
+    std::cerr << "Error: --input is required\n";
+    std::exit(1);
+  }
+
+  if (FLAGS_format == "txt") {
+    auto [n, edges] = ReadTemporalGraphFromTxt(FLAGS_input);
+    if (FLAGS_bidirectional) {
+      size_t orig_size = edges.size();
+      edges.resize(orig_size * 2);
+      parlay::parallel_for(0, orig_size, [&](size_t i) {
+        edges[orig_size + i] = {edges[i].v, edges[i].u, edges[i].w,
+                                edges[i].temporal_info};
+      });
+    }
+    return TGraph(n, edges);
+  } else if (FLAGS_format == "bin") {
+    auto [tuples, n_raw] =
+        IO::get_unweighted_graph_edges_signal<uint32_t, uint32_t>(
+            FLAGS_input, /*shuffle=*/false, /*max_edges_to_read=*/-1);
+    uintV n = (uintV)n_raw;
+    size_t num_tuples = tuples.size();
+    size_t total = FLAGS_bidirectional ? num_tuples * 2 : num_tuples;
+    parlay::sequence<TEdge> edges(total);
+    parlay::parallel_for(0, num_tuples, [&](size_t i) {
+      auto [u, v, ts] = tuples[i];
+      edges[i] = {(uintV)u, (uintV)v, 1, (Timestamp)ts};
+      if (FLAGS_bidirectional) {
+        edges[num_tuples + i] = {(uintV)v, (uintV)u, 1, (Timestamp)ts};
+      }
+    });
+    return TGraph(n, edges);
+  } else {
+    std::cerr << "Error: unknown --format=" << FLAGS_format
+              << " (use 'txt' or 'bin')\n";
+    std::exit(1);
+  }
+}
+
+// --------------- All vertices helper ---------------
+
+inline VertexSet AllVertices(uintV n) {
+  return parlay::tabulate<uintV>(n, [](size_t i) { return (uintV)i; });
+}
+
+// --------------- Max degree vertex ---------------
+
+inline uintV MaxDegreeVertex(const TGraph& G,
+                              const std::vector<Pred>& preds) {
+  VertexSet all = AllVertices(G.num_vertices());
+  auto degrees = G.vertex_map(all, [&](uintV u) -> size_t {
+    return G.num_neighbors(u, preds);
+  });
+
+  uintV best = 0;
+  for (uintV u = 1; u < G.num_vertices(); u++) {
+    if (degrees[u] > degrees[best]) best = u;
+  }
+  return best;
+}

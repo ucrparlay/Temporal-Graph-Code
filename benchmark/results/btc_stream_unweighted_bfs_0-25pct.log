@@ -1,0 +1,7 @@
+[temporal_bfs] Loading graph...
+[temporal_bfs] n=30532588 m=359126304 load_s=3.20821
+[temporal_bfs] source=0 ts_window=[1231006505,1281434274] rounds=3
+[temporal_bfs] round=0 reached=59571 time_s=0.321654
+[temporal_bfs] round=1 reached=59571 time_s=0.122604
+[temporal_bfs] round=2 reached=59571 time_s=0.154806
+[temporal_bfs] avg_time_s=0.199688 reached=59571

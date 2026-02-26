@@ -1,0 +1,7 @@
+[temporal_sssp] Loading graph...
+[temporal_sssp] n=30532588 m=359126304 load_s=3.25
+[temporal_sssp] source=0 ts_window=[1231006505,1281434274] rounds=3
+[temporal_sssp] round=0 reachable=59571 iters=17 time_s=0.304583
+[temporal_sssp] round=1 reachable=59571 iters=17 time_s=0.206964
+[temporal_sssp] round=2 reachable=59571 iters=17 time_s=0.164958
+[temporal_sssp] avg_time_s=0.225502 reachable=59571 iters=17
