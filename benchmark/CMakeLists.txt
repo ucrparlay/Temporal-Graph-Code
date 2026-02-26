@@ -24,3 +24,11 @@ add_executable(bench_temporal_kcore algorithms/temporal_kcore.cpp)
 target_link_libraries(bench_temporal_kcore gflags::gflags)
 
 add_executable(ts_range algorithms/ts_range.cpp)
+#add_executable(interval_graph_stress interval_graph_stress.cpp)
+#target_link_libraries(interval_graph_stress gflags::gflags)
+
+add_executable(interval_graph_bfs bfs/interval_graph_bfs.cpp)
+target_link_libraries(interval_graph_bfs gflags::gflags)
+
+add_executable(benchmark benchmark.cpp)
+target_link_libraries(benchmark gflags::gflags)

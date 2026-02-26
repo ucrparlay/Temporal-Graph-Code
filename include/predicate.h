@@ -114,6 +114,7 @@ class TemporalPredicate<TimeInterval, Edge> {
   }
 
   Kind kind() const { return kind_; }
+  Timestamp ts() const { return ts_; }
 
   bool Evaluate(const Edge& e) const {
     const Timestamp l = e.temporal_info.first;

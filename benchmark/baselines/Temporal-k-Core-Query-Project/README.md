@@ -40,7 +40,7 @@ The default configuration is Debug with x64, under whose output file directory, 
 2. Specify the graph file and query file by adding debugging arguments in project's attributes.
 3. Press **"local windows debugger"** button to start running.
 
-For example, to reproduce the diagram of graph CollegeMsg in Figure 7 of paper, set the debugging arguments as:
+For example, to reproduce the diagram of graph CollegeMsg in Figure 7 of paper, set the debugging arguments as: 
 
 ``.\Figure7\graph\CollegeMsg.txt .\Figure7\query\CollegeMsg-q.txt``.
 

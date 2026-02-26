@@ -2,7 +2,7 @@
 #include <string>
 #include <vector>
 
-#include "bfs.h"
+#include "bfs/bfs.h"
 #include "am_tree_lazy.h"
 #include "utils/dsu_parallel.h"
 #include "temporal_graph.h"

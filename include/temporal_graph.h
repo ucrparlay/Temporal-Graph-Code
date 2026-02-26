@@ -47,6 +47,20 @@ class TemporalGraph {
 
   EdgeSet<Edge> get_edges(uintV u) const { return container_.get_edges(u); }
 
+  const parlay::sequence<Edge>& get_edges_ref(uintV u) const {
+    return container_.get_edges_ref(u);
+  }
+
+  template <class Visitor>
+  void for_each_edge(uintV u, const std::vector<Predicate>& predicates, Visitor&& vis) const {
+    container_.for_each(u, predicates, std::forward<Visitor>(vis));
+  }
+
+  template <class F>
+  inline void get_edges_streaming(uintV u, const std::vector<Predicate>& preds, F&& f) const {
+    for_each_edge(u, preds, std::forward<F>(f));
+  }
+
   template <typename Func>
   auto vertex_map(const VertexSet& vertex_set, Func func) const
       -> parlay::sequence<std::decay_t<decltype(func(uintV{}))>> {
@@ -80,6 +94,84 @@ class TemporalGraph {
     n_ = container_.num_vertices();
   }
 
+<<<<<<< HEAD
+=======
+  // ------------------------------------------------------------
+  // Extract a static CSR snapshot (tied to predicates / brute scan).
+  // These are the two functions you asked to move from benchmark.
+  // ------------------------------------------------------------
+  struct ExtractedGraph {
+    uintV n;
+    parlay::sequence<size_t> offsets;  // size n+1
+    parlay::sequence<uintV> edges;     // flattened adj (neighbors)
+    size_t m() const { return edges.size(); }
+  };
+
+  // extract_graph: FAST version, uses num_neighbors + for_each_edge (no per-vertex allocations).
+  ExtractedGraph extract_graph(const std::vector<Predicate>& predicates) const {
+    uintV n = num_vertices();
+    parlay::sequence<size_t> deg(n);
+
+    parlay::parallel_for(0, (size_t)n, [&](size_t uu) {
+      deg[uu] = num_neighbors((uintV)uu, predicates);
+    });
+
+    parlay::sequence<size_t> offsets(n + 1);
+    offsets[0] = 0;
+    for (uintV u = 0; u < n; u++) offsets[u + 1] = offsets[u] + deg[u];
+
+    parlay::sequence<uintV> out =
+        parlay::sequence<uintV>::uninitialized(offsets[n]);
+
+    parlay::parallel_for(0, (size_t)n, [&](size_t uu) {
+      uintV u = (uintV)uu;
+      size_t w = offsets[u];
+      for_each_edge(u, predicates, [&](const Edge& e) { out[w++] = e.v; });
+    });
+
+    return ExtractedGraph{n, std::move(offsets), std::move(out)};
+  }
+
+  // extract_graph_bruteforce: brute scan get_edges_ref(u), filter by [l,r] and pred_fun.
+  // Only enabled when TemporalInfo == TimeInterval.
+  template <typename PredFn, typename TI = TemporalInfo>
+  typename std::enable_if<std::is_same<TI, TimeInterval>::value, ExtractedGraph>::type
+  extract_graph_bruteforce(uintT t, PredFn pred_fun) const {
+    uintV n = num_vertices();
+    parlay::sequence<size_t> deg(n);
+
+    parlay::parallel_for(0, (size_t)n, [&](size_t uu) {
+      uintV u = (uintV)uu;
+      const auto& all = get_edges_ref(u);  // MUST be const&
+      size_t c = 0;
+      for (const auto& e : all) {
+        const auto& ti = e.temporal_info;  // TimeInterval = {l,r}
+        if (ti.first <= t && t <= ti.second && pred_fun(e)) c++;
+      }
+      deg[u] = c;
+    });
+
+    parlay::sequence<size_t> offsets(n + 1);
+    offsets[0] = 0;
+    for (uintV u = 0; u < n; u++) offsets[u + 1] = offsets[u] + deg[u];
+
+    parlay::sequence<uintV> out =
+        parlay::sequence<uintV>::uninitialized(offsets[n]);
+
+    parlay::parallel_for(0, (size_t)n, [&](size_t uu) {
+      uintV u = (uintV)uu;
+      const auto& all = get_edges_ref(u);
+      size_t w = offsets[u];
+      for (const auto& e : all) {
+        const auto& ti = e.temporal_info;
+        if (ti.first <= t && t <= ti.second && pred_fun(e)) out[w++] = e.v;
+      }
+    });
+
+    return ExtractedGraph{n, std::move(offsets), std::move(out)};
+  }
+
+>>>>>>> 35a9c6edc2d3e4c14d892be891da7ba87c0049cf
  private:
   uintV n_;
   Container container_;

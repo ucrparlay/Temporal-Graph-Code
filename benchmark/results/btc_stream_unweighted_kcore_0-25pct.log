@@ -1,0 +1,7 @@
+[temporal_kcore] Loading graph...
+[temporal_kcore] n=30532588 m=359126304 load_s=3.29299
+[temporal_kcore] ts_window=[1231006505,1281434274] bidirectional=true rounds=3
+[temporal_kcore] round=0 largest_core=900 time_s=118.033
+[temporal_kcore] round=1 largest_core=900 time_s=116.96
+[temporal_kcore] round=2 largest_core=900 time_s=118.849
+[temporal_kcore] avg_time_s=117.947 largest_core=900
