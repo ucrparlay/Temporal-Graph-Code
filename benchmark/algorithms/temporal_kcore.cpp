@@ -1,9 +1,4 @@
-/**
-  * Temporal K-Core Decomposition in the most naive way
- */
-
 #include "algorithms/bench_common.h"
-
 
 struct KCoreResult {
   parlay::sequence<uintV> core_numbers;
@@ -14,53 +9,55 @@ KCoreResult TemporalKCore(const TGraph& G, const std::vector<Pred>& preds) {
   uintV n = G.num_vertices();
   VertexSet all = AllVertices(n);
 
-  auto degrees = G.vertex_map(all, [&](uintV u) -> int {
-    return (int)G.num_neighbors(u, preds);
+  auto adj = G.vertex_map(all, [&](uintV u) {
+    return G.get_edges(u, preds);
   });
+  auto degrees = parlay::tabulate<int>(
+      n, [&](size_t u) { return (int)adj[u].size(); });
 
   auto core_numbers = parlay::sequence<uintV>(n, 0);
-  auto active = parlay::tabulate<bool>(n, [](size_t) { return true; });
+  VertexSet active_set = AllVertices(n);
 
   uintV largest_core = 0;
 
-  for (uintV k = 1; k <= n; k++) {
+  while (!active_set.empty()) {
+    int min_deg = parlay::reduce(
+        parlay::map(active_set, [&](uintV v) { return degrees[v]; }),
+        parlay::minimum<int>());
+    uintV k = (uintV)min_deg + 1;  // vertices with degree < k will be peeled
+
+    // Peeling
     while (true) {
-      auto to_remove = parlay::filter(all, [&](uintV v) {
-        return active[v] && degrees[v] < (int)k;
+      auto to_remove = parlay::filter(active_set, [&](uintV v) {
+        return degrees[v] < (int)k;
       });
 
       if (to_remove.empty()) break;
 
       G.vertex_map(to_remove, [&](uintV v) {
         core_numbers[v] = k - 1;
-        active[v] = false;
-        degrees[v] = 0;
+        degrees[v] = -1;
         return 0;
       });
 
-      auto edge_sets = G.vertex_map(to_remove, [&](uintV u) {
-        return G.get_edges(u, preds);
+      auto edge_sets = G.vertex_map(to_remove, [&](uintV u) -> const EdgeSet<TEdge>& {
+        return adj[u];
       });
       auto all_edges = parlay::flatten(edge_sets);
 
       G.edge_map(all_edges, [&](const TEdge& e) {
-        if (active[e.v]) {
+        if (degrees[e.v] >= 0) {
           __sync_fetch_and_add(&degrees[e.v], -1);
         }
         return 0;
       });
+
+      active_set = parlay::filter(active_set, [&](uintV v) {
+        return degrees[v] >= 0;
+      });
     }
 
-    // Check if any active 
-    bool any_active = parlay::reduce(
-        parlay::map(all, [&](uintV v) -> int { return active[v] ? 1 : 0; }),
-        parlay::addm<int>()) > 0;
-
-    if (!any_active) {
-      largest_core = k - 1;
-      break;
-    }
-    largest_core = k;
+    largest_core = k - 1;
   }
 
   return {std::move(core_numbers), largest_core};

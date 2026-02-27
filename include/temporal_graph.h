@@ -94,12 +94,6 @@ class TemporalGraph {
     n_ = container_.num_vertices();
   }
 
-<<<<<<< HEAD
-=======
-  // ------------------------------------------------------------
-  // Extract a static CSR snapshot (tied to predicates / brute scan).
-  // These are the two functions you asked to move from benchmark.
-  // ------------------------------------------------------------
   struct ExtractedGraph {
     uintV n;
     parlay::sequence<size_t> offsets;  // size n+1
@@ -107,7 +101,6 @@ class TemporalGraph {
     size_t m() const { return edges.size(); }
   };
 
-  // extract_graph: FAST version, uses num_neighbors + for_each_edge (no per-vertex allocations).
   ExtractedGraph extract_graph(const std::vector<Predicate>& predicates) const {
     uintV n = num_vertices();
     parlay::sequence<size_t> deg(n);
@@ -132,8 +125,6 @@ class TemporalGraph {
     return ExtractedGraph{n, std::move(offsets), std::move(out)};
   }
 
-  // extract_graph_bruteforce: brute scan get_edges_ref(u), filter by [l,r] and pred_fun.
-  // Only enabled when TemporalInfo == TimeInterval.
   template <typename PredFn, typename TI = TemporalInfo>
   typename std::enable_if<std::is_same<TI, TimeInterval>::value, ExtractedGraph>::type
   extract_graph_bruteforce(uintT t, PredFn pred_fun) const {
@@ -142,10 +133,10 @@ class TemporalGraph {
 
     parlay::parallel_for(0, (size_t)n, [&](size_t uu) {
       uintV u = (uintV)uu;
-      const auto& all = get_edges_ref(u);  // MUST be const&
+      const auto& all = get_edges_ref(u);
       size_t c = 0;
       for (const auto& e : all) {
-        const auto& ti = e.temporal_info;  // TimeInterval = {l,r}
+        const auto& ti = e.temporal_info;
         if (ti.first <= t && t <= ti.second && pred_fun(e)) c++;
       }
       deg[u] = c;
@@ -170,8 +161,6 @@ class TemporalGraph {
 
     return ExtractedGraph{n, std::move(offsets), std::move(out)};
   }
-
->>>>>>> 35a9c6edc2d3e4c14d892be891da7ba87c0049cf
  private:
   uintV n_;
   Container container_;
