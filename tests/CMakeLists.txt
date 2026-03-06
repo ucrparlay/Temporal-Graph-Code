@@ -8,6 +8,7 @@ set(test_sources
    # interval_tree_test.cpp
     #temporal_interval_graph_test.cpp
     temporal_graph_api_test.cpp
+    temporal_bfs_test.cpp
 )
 
 add_executable(run_tests ${test_sources})

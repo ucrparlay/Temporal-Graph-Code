@@ -11,6 +11,8 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <sstream>
+#include <limits>
 #include <vector>
 
 #include "gflags/gflags.h"
@@ -75,19 +77,19 @@ DEFINE_int64(dataset_max_updates, -1,
 DEFINE_uint32(dataset_tmax_override, 0,
               "if >0, override inferred tmax (time domain is [0, tmax-1])");
 
+DEFINE_string(
+    dataset_tsv, "",
+    "if non-empty, load interval edges from TSV: each line u v st ed. "
+    "If set, this takes priority over --dataset_bin.");
+
+DEFINE_uint32(dataset_n_override, 0,
+              "if >0, override inferred n when reading --dataset_tsv");
+
 namespace {
 
 double SecondsSince(Clock::time_point t0, Clock::time_point t1) {
   return std::chrono::duration<double>(t1 - t0).count();
 }
-
-// Small CSR snapshot struct used by StaticBFS & PBBS writer.
-struct SnapshotCSR {
-  uintV n;
-  parlay::sequence<size_t> offsets;  // size n+1
-  parlay::sequence<uintV> edges;     // flattened adj
-  size_t m() const { return edges.size(); }
-};
 
 template <class CSR>
 void WritePbbsAdjacencyGraph(const std::string& path, const CSR& csr) {
@@ -332,6 +334,114 @@ LoadIntervalEdgesFromBin_TemporalGraph(const std::string& filename, bool shuffle
   return {(uintV)n_nodes, inferred_tmax, qlo, qhi, out};
 }
 
+
+template <typename Weight>
+static std::tuple<uintV, uintT, uintT, uintT,
+                  parlay::sequence<TemporalEdge<Weight, TimeInterval>>>
+LoadIntervalEdgesFromTSV_TemporalGraph(const std::string& filename,
+                                       uint32_t n_override,
+                                       uint32_t tmax_override) {
+  using Edge = TemporalEdge<Weight, TimeInterval>;
+
+  std::ifstream in(filename);
+  if (!in) throw std::runtime_error("failed to open tsv: " + filename);
+
+  parlay::sequence<Edge> out;
+  out.reserve(1 << 20);  // arbitrary; grows as needed
+
+  uint64_t line_no = 0;
+  uint64_t w_ctr = 0;
+
+  uint32_t max_vid = 0;
+  uint32_t min_st = std::numeric_limits<uint32_t>::max();
+  uint32_t max_ed = 0;
+
+  auto is_digit = [](char c) { return c >= '0' && c <= '9'; };
+
+  std::string line;
+  while (std::getline(in, line)) {
+    line_no++;
+    if (line.empty()) continue;
+    // skip comments
+    if (line[0] == '#') continue;
+
+    // allow comma-separated too
+    for (char& c : line) {
+      if (c == ',') c = ' ';
+    }
+
+    // skip header-like lines (first non-space not digit)
+    size_t p = 0;
+    while (p < line.size() && (line[p] == ' ' || line[p] == '\t')) p++;
+    if (p == line.size()) continue;
+    if (!is_digit(line[p])) continue;
+
+    uint32_t u, v, st, ed;
+    // parse 4 ints from the line
+    {
+      std::istringstream iss(line);
+      if (!(iss >> u >> v >> st >> ed)) {
+        throw std::runtime_error("bad line in tsv at line " +
+                                 std::to_string(line_no) + ": " + line);
+      }
+    }
+
+    if (st > ed) continue;  // skip invalid interval
+
+    max_vid = std::max(max_vid, std::max(u, v));
+    min_st = std::min(min_st, st);
+    max_ed = std::max(max_ed, ed);
+
+    out.push_back(Edge{(uintV)u, (uintV)v, (Weight)w_ctr++, {(uintT)st, (uintT)ed}});
+  }
+
+  if (out.empty()) {
+    throw std::runtime_error("tsv has 0 edges: " + filename);
+  }
+
+  uint32_t inferred_n = (n_override > 0) ? n_override : (max_vid + 1u);
+  uint32_t inferred_tmax =
+      (tmax_override > 0) ? tmax_override : (max_ed + 1u);
+
+  if (inferred_n == 0) inferred_n = 1;
+  if (inferred_tmax == 0) inferred_tmax = 1;
+
+  // clamp intervals to [0, tmax-1] to be safe
+  const uint32_t hi_cap = inferred_tmax - 1u;
+  for (size_t i = 0; i < out.size(); i++) {
+    auto& e = out[i];
+    uint32_t st = (uint32_t)e.temporal_info.first;
+    uint32_t ed = (uint32_t)e.temporal_info.second;
+    if (st > hi_cap) {
+      // completely out of range; drop by making empty (we'll filter later)
+      e.temporal_info = {(uintT)1, (uintT)0};
+      continue;
+    }
+    if (ed > hi_cap) ed = hi_cap;
+    e.temporal_info = {(uintT)st, (uintT)ed};
+  }
+  // filter dropped
+  out = parlay::filter(out, [](const Edge& e) {
+    return e.temporal_info.first <= e.temporal_info.second;
+  });
+
+  if (out.empty()) {
+    throw std::runtime_error("after clamping, tsv has 0 valid edges: " + filename);
+  }
+
+  // query range
+  uintT qlo = 0, qhi = 0;
+  {
+    uint32_t lo = (min_st == std::numeric_limits<uint32_t>::max()) ? 0u : min_st;
+    uint32_t hi = max_ed;
+    qlo = (uintT)std::min<uint32_t>(lo, hi_cap);
+    qhi = (uintT)std::min<uint32_t>(hi, hi_cap);
+    if (qlo > qhi) qlo = qhi;
+  }
+
+  return {(uintV)inferred_n, (uintT)inferred_tmax, qlo, qhi, out};
+}
+
 static uintV ArgMaxOutDegree(const parlay::sequence<size_t>& deg) {
   if (deg.empty()) return 0;
   size_t best_d = deg[0];
@@ -511,7 +621,10 @@ void RunBenchWithPred(const Graph& G, uintV n, uintT tmax, uint64_t m, uintV sou
 
   // -------------------- report --------------------
   std::cout << "[interval_graph_bfs]\n";
-  std::cout << "mode=" << (FLAGS_dataset_bin.empty() ? "synthetic" : "dataset")
+  std::cout << "mode="
+            << ((!FLAGS_dataset_tsv.empty() || !FLAGS_dataset_bin.empty())
+                    ? "dataset"
+                    : "synthetic")
             << "\n";
   std::cout << "n=" << n << " m=" << m << " tmax=" << tmax
             << " seed=" << FLAGS_seed << "\n";
@@ -521,8 +634,13 @@ void RunBenchWithPred(const Graph& G, uintV n, uintT tmax, uint64_t m, uintV sou
               << " pred=" << FLAGS_pred << "\n";
     std::cout << "max_len=" << (uintT)FLAGS_max_len << "\n";
   } else {
-    std::cout << "dataset_bin=" << FLAGS_dataset_bin
-              << " dataset_dir=" << FLAGS_dataset_dir << " bidirectional=true"
+if (!FLAGS_dataset_tsv.empty()) {
+      std::cout << "dataset_tsv=" << FLAGS_dataset_tsv;
+    } else {
+      std::cout << "dataset_bin=" << FLAGS_dataset_bin;
+    }
+    std::cout << " dataset_dir=" << FLAGS_dataset_dir
+              << " bidirectional=true"
               << " pred=" << FLAGS_pred << "\n";
     std::cout << "source=maxdeg_vertex=" << source
               << " outdeg=" << G.get_edges_ref(source).size() << "\n";
@@ -608,7 +726,44 @@ int main(int argc, char** argv) {
   uintT query_lo = 0;
   uintT query_hi = 0;
 
-  if (!FLAGS_dataset_bin.empty()) {
+  if (!FLAGS_dataset_tsv.empty()) {
+    std::string path = FLAGS_dataset_tsv;
+    if (path.find('/') == std::string::npos) {
+      path = FLAGS_dataset_dir + "/" + path;
+    }
+
+    auto t0 = Clock::now();
+    auto [n_file, tmax_file, qlo_file, qhi_file, iv_edges] =
+        LoadIntervalEdgesFromTSV_TemporalGraph<Weight>(
+            path, FLAGS_dataset_n_override, FLAGS_dataset_tmax_override);
+
+
+    auto bi_edges = MakeBidirectional(iv_edges);
+    G = Graph(n_file, bi_edges);
+
+    parlay::sequence<size_t> deg(n_file);
+    for (uintV u = 0; u < n_file; u++) deg[u] = G.get_edges_ref(u).size();
+    source = ArgMaxOutDegree(deg);
+
+    auto t1 = Clock::now();
+
+    n = n_file;
+    tmax = tmax_file;
+    query_lo = qlo_file;
+    query_hi = qhi_file;
+
+    m = (uint64_t)G.num_edges();
+    build_s = SecondsSince(t0, t1);
+
+    std::cout << "[dataset_mode_tsv] file=" << path << " n=" << n
+              << " inferred_tmax=" << tmax << " query_range=[" << query_lo
+              << "," << query_hi << "]"
+              << " edges(intervals)=" << (uint64_t)iv_edges.size()
+              << " graph_m=" << m << " source=maxdeg=" << source
+              << " outdeg=" << G.get_edges_ref(source).size()
+              << " bidirectional=true\n";
+
+  } else if (!FLAGS_dataset_bin.empty()) {
     std::string path = FLAGS_dataset_bin;
     if (path.find('/') == std::string::npos) {
       path = FLAGS_dataset_dir + "/" + path;
@@ -637,13 +792,14 @@ int main(int argc, char** argv) {
     m = (uint64_t)G.num_edges();
     build_s = SecondsSince(t0, t1);
 
-    std::cout << "[dataset_mode] file=" << path << " n=" << n
+    std::cout << "[dataset_mode_bin] file=" << path << " n=" << n
               << " inferred_tmax=" << tmax << " query_range=[" << query_lo
               << "," << query_hi << "]"
               << " edges(intervals)=" << (uint64_t)iv_edges.size()
               << " graph_m=" << m << " source=maxdeg=" << source
               << " outdeg=" << G.get_edges_ref(source).size()
               << " bidirectional=true\n";
+
   } else {
     if (FLAGS_n == 0) {
       std::cerr << "--n must be > 0\n";

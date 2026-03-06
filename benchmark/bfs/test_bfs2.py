@@ -42,7 +42,7 @@ def run_once_dataset(
             cmd.append(f"--{k}={v}")
 
 
-    cmd.append(f"--dataset_bin={str(dataset_path)}")
+    cmd.append(f"--dataset_tsv={str(dataset_path)}")
 
     # force baselines needed for plotting 
     cmd.append("--run_online_bruteforce=true")
@@ -181,11 +181,12 @@ def main():
         ds_list = [s.strip() for s in args.datasets.split(",") if s.strip()]
     else:
         ds_list = [
-            "antarctica.bin",
-            "central-america.bin",
-            "australia-oceania.bin",
+           # "antarctica.bin",
+           # "central-america.bin",
+           # "australia-oceania.bin",
           #  "south-america.bin",
-             "wikipedia.bin"
+          #  "antarctica.iv.tsv",
+             "wikipedia.iv.tsv",
             # "yyy.bin",
         ]
 

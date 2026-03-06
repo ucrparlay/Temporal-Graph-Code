@@ -8,6 +8,7 @@ project(
   LANGUAGES CXX
 )
 
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -21,6 +22,9 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party/parlaylib/include)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party/PAM/include)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/benchmark)
+
+
+
 
 add_compile_options(
   -g
@@ -37,6 +41,12 @@ endif()
 add_link_options(
   -pthread
 )
+
+
+add_executable(bin2intervals tools/bin2intervals.cpp)
+target_include_directories(bin2intervals PRIVATE ${CMAKE_SOURCE_DIR}/include)
+target_link_libraries(bin2intervals PRIVATE gflags)
+
 
 set(KCORE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore/KCore/kcore.cpp)
 if(EXISTS ${KCORE_SRC})

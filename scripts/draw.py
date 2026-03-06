@@ -151,8 +151,8 @@ def plot_degree_ccdf(deg, out_path, max_k=None):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("coverage_csv", help="interval_graph_coverage.csv")
-    ap.add_argument("degrees_npy", help="interval_graph_degrees.npy")
+    ap.add_argument("coverage_csv", help="stackoverflow_iv_coverage.csv")
+    ap.add_argument("degrees_npy", help="stackoverflow_iv_degrees.npy")
     ap.add_argument("--out_dir", default=".", help="output directory for figures")
     ap.add_argument("--cap_degree", type=int, default=None,
                     help="cap degrees at this value for hist/ccdf stability")
@@ -189,3 +189,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+#python draw.py stackoverflow_iv_coverage.csv stackoverflow_iv_degrees.npy
