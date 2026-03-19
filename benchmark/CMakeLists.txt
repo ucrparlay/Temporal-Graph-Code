@@ -23,3 +23,19 @@ add_executable(bench_temporal_kcore algorithms/temporal_kcore.cpp)
 target_link_libraries(bench_temporal_kcore gflags::gflags)
 
 add_executable(ts_range algorithms/ts_range.cpp)
+
+# Static baseline algorithms (pre-extracted CSR, algorithm-only timing)
+add_executable(static_bfs algorithms/static/static_bfs.cpp)
+target_link_libraries(static_bfs gflags::gflags)
+
+add_executable(static_pagerank algorithms/static/static_pagerank.cpp)
+target_link_libraries(static_pagerank gflags::gflags)
+
+add_executable(static_sssp algorithms/static/static_sssp.cpp)
+target_link_libraries(static_sssp gflags::gflags)
+
+add_executable(static_cc algorithms/static/static_cc.cpp)
+target_link_libraries(static_cc gflags::gflags)
+
+add_executable(static_kcore algorithms/static/static_kcore.cpp)
+target_link_libraries(static_kcore gflags::gflags)
