@@ -39,3 +39,19 @@ target_link_libraries(static_cc gflags::gflags)
 
 add_executable(static_kcore algorithms/static/static_kcore.cpp)
 target_link_libraries(static_kcore gflags::gflags)
+
+
+add_executable(interval_bfs algorithms/interval/interval_bfs.cpp)
+target_link_libraries(interval_bfs gflags::gflags)
+
+add_executable(interval_cc algorithms/interval/interval_cc.cpp)
+target_link_libraries(interval_cc gflags::gflags)
+
+add_executable(interval_kcore algorithms/interval/interval_kcore.cpp)
+target_link_libraries(interval_kcore gflags::gflags)
+
+add_executable(interval_pagerank algorithms/interval/interval_pagerank.cpp)
+target_link_libraries(interval_pagerank gflags::gflags)
+
+add_executable(interval_sssp algorithms/interval/interval_sssp.cpp)
+target_link_libraries(interval_sssp gflags::gflags)

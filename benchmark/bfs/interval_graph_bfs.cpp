@@ -14,6 +14,7 @@
 #include <sstream>
 #include <limits>
 #include <vector>
+#include "parlay/parallel.h" 
 
 #include "gflags/gflags.h"
 #include "io.h"
@@ -21,11 +22,11 @@
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
 
-// NEW API
 #include "temporal_graph.h"
 #include "interval_tree.h"  // IntervalTreeContainer<Weight>
 
 using Clock = std::chrono::steady_clock;
+using namespace std;
 
 // -------------------- synthetic knobs --------------------
 DEFINE_uint32(n, 200000, "number of vertices (synthetic mode)");
@@ -47,7 +48,6 @@ DEFINE_bool(run_online_hybrid_flattened, true,
 // -------------------- common knobs --------------------
 DEFINE_uint64(q, 50, "number of query time points");
 DEFINE_string(pred, "none", "predicate: none | even_v | even_w | v_lt_half");
-
 // Baselines
 DEFINE_bool(run_bruteforce_snapshot, false,
             "also run brute-force snapshot build + static BFS baseline");
@@ -89,6 +89,34 @@ namespace {
 
 double SecondsSince(Clock::time_point t0, Clock::time_point t1) {
   return std::chrono::duration<double>(t1 - t0).count();
+}
+static void PrintProgress(uint64_t done, uint64_t total,
+                          Clock::time_point t0,
+                          const char* tag = "q") {
+  if (total == 0) return;
+
+  double elapsed = SecondsSince(t0, Clock::now());
+  double avg = (done > 0) ? (elapsed / (double)done) : 0.0;
+  double eta = avg * (double)(total - done);
+
+  // progress bar
+  const int bar_w = 30;
+  double frac = (double)done / (double)total;
+  int fill = (int)(frac * bar_w + 0.5);
+
+  std::ostringstream oss;
+  oss << "\r[" << tag << "] "
+      << done << "/" << total << " "
+      << (int)(frac * 100.0) << "% "
+      << "|";
+  for (int i = 0; i < bar_w; i++) oss << (i < fill ? "#" : "-");
+  oss << "| "
+      << "avg=" << avg << "s "
+      << "eta=" << eta << "s   ";
+
+  std::cerr << oss.str() << std::flush;
+
+  if (done == total) std::cerr << "\n";
 }
 
 template <class CSR>
@@ -511,7 +539,7 @@ void RunBenchWithPred(const Graph& G, uintV n, uintT tmax, uint64_t m, uintV sou
   size_t last_reach_online_tree = 0;
   size_t last_reach_online_brute = 0;
   size_t last_reach_online_hybrid = 0;
-
+auto bench_t0 = Clock::now();
   for (uint64_t i = 0; i < q; i++) {
     uintT t = ts[i];
 
@@ -617,6 +645,7 @@ void RunBenchWithPred(const Graph& G, uintV n, uintT tmax, uint64_t m, uintV sou
                 << " total_s=" << (tree_export_s + write_s + ligra_run_s)
                 << "\n";
     }
+    PrintProgress(i + 1, q, bench_t0, "q");
   }
 
   // -------------------- report --------------------
@@ -710,6 +739,7 @@ if (!FLAGS_dataset_tsv.empty()) {
 int main(int argc, char** argv) {
   gflags::ParseCommandLineFlags(&argc, &argv, true);
 
+
   using Weight = uint32_t;
   using Graph = TemporalGraph<Weight, TimeInterval, IntervalTreeContainer<Weight>>;
   using Edge = typename Graph::Edge;
@@ -737,13 +767,20 @@ int main(int argc, char** argv) {
         LoadIntervalEdgesFromTSV_TemporalGraph<Weight>(
             path, FLAGS_dataset_n_override, FLAGS_dataset_tmax_override);
 
+   auto ttt0 = Clock::now();
+   cout<<SecondsSince(t0,ttt0)<<endl;
 
     auto bi_edges = MakeBidirectional(iv_edges);
+       auto ttt1 = Clock::now();
+   cout<<SecondsSince(ttt0,ttt1)<<endl;
     G = Graph(n_file, bi_edges);
-
+   auto ttt2 = Clock::now();
+   cout<<SecondsSince(ttt1,ttt2)<<endl;
     parlay::sequence<size_t> deg(n_file);
     for (uintV u = 0; u < n_file; u++) deg[u] = G.get_edges_ref(u).size();
     source = ArgMaxOutDegree(deg);
+       auto ttt3 = Clock::now();
+   cout<<SecondsSince(ttt2,ttt3)<<endl;
 
     auto t1 = Clock::now();
 
@@ -774,10 +811,12 @@ int main(int argc, char** argv) {
         LoadIntervalEdgesFromBin_TemporalGraph<Weight>(
             path, FLAGS_dataset_shuffle_ts, FLAGS_dataset_max_updates,
             FLAGS_dataset_tmax_override);
-
+   auto ttt0 = Clock::now();
+   cout<<SecondsSince(t0,ttt0)<<endl;
     auto bi_edges = MakeBidirectional(iv_edges);
     G = Graph(n_file, bi_edges);
-
+   auto ttt1 = Clock::now();
+   cout<<SecondsSince(ttt0,ttt1)<<endl;
     parlay::sequence<size_t> deg(n_file);
     for (uintV u = 0; u < n_file; u++) deg[u] = G.get_edges_ref(u).size();
     source = ArgMaxOutDegree(deg);
@@ -861,6 +900,7 @@ int main(int argc, char** argv) {
 
   // -------------------- pred dispatch (NO std::function) --------------------
   PredKind pk = ParsePredKind(FLAGS_pred);
+  
 
   switch (pk) {
     case PredKind::None: {

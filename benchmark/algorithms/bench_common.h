@@ -23,6 +23,7 @@ DEFINE_uint32(ts_end, UINT32_MAX, "temporal window end timestamp");
 DEFINE_uint32(source, 0, "source vertex (for BFS, SSSP)");
 DEFINE_uint32(rounds, 5, "number of benchmark rounds");
 DEFINE_bool(bidirectional, true, "add reverse edges for undirected semantics");
+DEFINE_string(graph_type, "timestamp","temporal graph type: 'timestamp' or 'interval'");
 
 // --------------- Type aliases ---------------
 
@@ -30,6 +31,12 @@ using Weight = int;
 using TGraph = TemporalTimestampGraph<Weight, CSR<Weight, Timestamp>>;
 using TEdge = TemporalEdge<Weight, Timestamp>;
 using Pred = TemporalPredicate<Timestamp, TEdge>;
+
+
+
+using IvGraph = TemporalIntervalGraphGeneric<Weight, CSR<Weight, TimeInterval>>;
+using IvEdge  = TemporalEdge<Weight, TimeInterval>;
+using IvPred  = TemporalPredicate<TimeInterval, IvEdge>;
 
 // Sentinel for "no vertex" in edge_map results.
 constexpr uintV kNoVertex = UINT32_MAX;
@@ -49,6 +56,13 @@ inline std::vector<Pred> MakeWindowPredicates(Timestamp ts_start,
   return {Pred::Between(ts_start, ts_end)};
 }
 
+inline std::vector<IvPred> MakeIntervalPredicates(uint32_t ts_start,
+                                                  uint32_t ts_end) {
+  if (ts_start == ts_end) {
+    return {IvPred::Cover(ts_start)};
+  }
+  return {IvPred::Cover(ts_start)};
+}
 // --------------- Graph loading ---------------
 
 inline TGraph LoadTimestampGraph() {
@@ -87,6 +101,53 @@ inline TGraph LoadTimestampGraph() {
   } else {
     std::cerr << "Error: unknown --format=" << FLAGS_format
               << " (use 'txt' or 'bin')\n";
+    std::exit(1);
+  }
+}
+
+inline IvGraph LoadIntervalGraph() {
+  if (FLAGS_input.empty()) {
+    std::cerr << "Error: --input is required\n";
+    std::exit(1);
+  }
+
+  if (FLAGS_format == "iv_tsv") {
+    std::ifstream in(FLAGS_input);
+    if (!in) {
+      std::cerr << "Error: failed to open " << FLAGS_input << "\n";
+      std::exit(1);
+    }
+
+    parlay::sequence<IvEdge> edges;
+    uintV max_v = 0;
+
+    std::string line;
+    while (std::getline(in, line)) {
+      if (line.empty() || line[0] == '#') continue;
+      for (char& c : line) if (c == ',') c = ' ';
+
+      std::istringstream iss(line);
+      uint32_t u, v, st, ed;
+      if (!(iss >> u >> v >> st >> ed)) continue;
+      if (st > ed) continue;
+
+      edges.push_back({(uintV)u, (uintV)v, 1, {(uintT)st, (uintT)ed}});
+      max_v = std::max<uintV>(max_v, std::max<uintV>(u, v));
+    }
+
+    if (FLAGS_bidirectional) {
+      size_t orig = edges.size();
+      edges.resize(orig * 2);
+      parlay::parallel_for(0, orig, [&](size_t i) {
+        edges[orig + i] = {edges[i].v, edges[i].u, edges[i].w,
+                           edges[i].temporal_info};
+      });
+    }
+
+    return IvGraph(max_v + 1, edges);
+  } else {
+    std::cerr << "Error: unknown interval --format=" << FLAGS_format
+              << " (use 'iv_tsv' for now)\n";
     std::exit(1);
   }
 }
