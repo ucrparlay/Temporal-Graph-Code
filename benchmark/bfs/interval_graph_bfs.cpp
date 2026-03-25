@@ -18,12 +18,16 @@
 
 #include "gflags/gflags.h"
 #include "io.h"
+#include "bfs_core.h"
 #include "bfs.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
 
 #include "temporal_graph.h"
 #include "interval_tree.h"  // IntervalTreeContainer<Weight>
+#include <limits>
+
+static constexpr uintV kNoVertex = std::numeric_limits<uintV>::max();
 
 using Clock = std::chrono::steady_clock;
 using namespace std;
@@ -43,7 +47,8 @@ DEFINE_bool(bidirectional, true,
             "if true, insert reverse edges too (synthetic mode)");
 DEFINE_bool(run_online_hybrid_flattened, true,
             "also run ONLINE hybrid BFS using materialize+flatten style BFS");
-
+DEFINE_bool(run_static_serial, false,
+            "also run serial static BFS on extracted CSR snapshot");
 
 // -------------------- common knobs --------------------
 DEFINE_uint64(q, 50, "number of query time points");
@@ -135,128 +140,96 @@ void WritePbbsAdjacencyGraph(const std::string& path, const CSR& csr) {
 
 
 // Static BFS on CSR snapshot (outgoing adjacency).
+//template <class CSR>
+//size_t StaticBFS(uintV source, const CSR& csr) {
+//  auto count_neighbors = [&](uintV u) -> size_t {
+//    return (size_t)(csr.offsets[u + 1] - csr.offsets[u]);
+//  };
+
+ // auto fill_neighbors = [&](uintV u, uintV* out) {
+ //   size_t l = (size_t)csr.offsets[u];
+ //   size_t r = (size_t)csr.offsets[u + 1];
+ //   for (size_t i = l; i < r; i++) *out++ = csr.edges[i];
+ // };
+
+  //return BFSCore_Flattened(source, csr.n, count_neighbors, fill_neighbors);
+//}
+
 template <class CSR>
 size_t StaticBFS(uintV source, const CSR& csr) {
-  auto count_neighbors = [&](uintV u) -> size_t {
-    return (size_t)(csr.offsets[u + 1] - csr.offsets[u]);
-  };
+  uintV n = csr.n;
+  auto visited = parlay::tabulate<std::atomic<bool>>(
+      n, [source](long i) { return i == (long)source; });
 
-  auto fill_neighbors = [&](uintV u, uintV* out) {
-    size_t l = (size_t)csr.offsets[u];
-    size_t r = (size_t)csr.offsets[u + 1];
-    for (size_t i = l; i < r; i++) *out++ = csr.edges[i];
-  };
+  parlay::sequence<uintV> frontier(1, source);
+  size_t visited_cnt = 1;
 
-  return BFSCore_Flattened(source, csr.n, count_neighbors, fill_neighbors);
+  while (!frontier.empty()) {
+    auto next_candidates = parlay::flatten(
+        parlay::map(frontier, [&](uintV u) {
+          size_t deg = static_cast<size_t>(csr.offsets[u + 1] - csr.offsets[u]);
+          const uintV* nbrs = csr.edges.begin() + static_cast<size_t>(csr.offsets[u]);
+
+          return parlay::tabulate<uintV>(deg, [&](size_t i) -> uintV {
+            uintV v = nbrs[i];
+            bool expected = false;
+            if (!visited[v].load(std::memory_order_relaxed) &&
+                visited[v].compare_exchange_strong(
+                    expected, true, std::memory_order_relaxed)) {
+              return v;
+            }
+            return kNoVertex;
+          });
+        }));
+
+    frontier = parlay::filter(next_candidates,
+                              [](uintV v) { return v != kNoVertex; });
+    visited_cnt += frontier.size();
+  }
+
+  return visited_cnt;
 }
 
-// Online BFS via TemporalGraph neighbor queries.
-// FAST: for_each_edge (no allocations).
-template <typename Graph, typename PredFn>
-size_t OnlineBFS_Tree(uintV source, const Graph& G, uintT t, PredFn pred_fun) {
-  using Edge = typename Graph::Edge;
-  using Predicate = typename Graph::Predicate;
 
-  std::vector<Predicate> preds;
-  preds.reserve(2);
-  preds.push_back(Predicate::Cover(t));
-  preds.push_back(Predicate::Custom([&](const Edge& e) { return pred_fun(e); }));
+template <class CSR>
+size_t StaticBFS_Serial(uintV source, const CSR& csr) {
+  const uintV n = csr.n;
+  if (source >= n) return 0;
 
-  auto enum_neighbors = [&](uintV u, auto&& emit) {
-    G.for_each_edge(u, preds, [&](const Edge& e) { emit(e.v); });
-  };
-  return BFSCore(source, G.num_vertices(), enum_neighbors);
-}
+  std::vector<uint8_t> visited(n, 0);
+  visited[source] = 1;
 
-// Online BFS via brute-force scanning of adjacency lists.
-template <typename Graph, typename PredFn>
-size_t OnlineBFS_Brute(uintV source, const Graph& G, uintT t, PredFn pred_fun) {
-  
-  auto enum_neighbors = [&](uintV u, auto&& emit) {
-    const auto& all = G.get_edges_ref(u);
-    for (const auto& e : all) {
-      const auto& ti = e.temporal_info;
-      if (ti.first <= t && t <= ti.second && pred_fun(e)) emit(e.v);
-    }
-  };
-  return BFSCore(source, G.num_vertices(), enum_neighbors);
-}
+  std::vector<uintV> frontier;
+  std::vector<uintV> next;
+  frontier.reserve(1024);
+  next.reserve(1024);
 
-// Online BFS via hybrid: brute if outdeg<=thr else tree stabbing.
-template <typename Graph, typename PredFn>
-size_t OnlineBFS_Hybrid(uintV source, const Graph& G, uintT t, PredFn pred_fun,
-                        size_t degree_threshold) {
-  using Edge = typename Graph::Edge;
-  using Predicate = typename Graph::Predicate;
+  frontier.push_back(source);
+  size_t visited_cnt = 1;
 
-  std::vector<Predicate> preds;
-  preds.reserve(2);
-  preds.push_back(Predicate::Cover(t));
-  preds.push_back(Predicate::Custom([&](const Edge& e) { return pred_fun(e); }));
+  while (!frontier.empty()) {
+    next.clear();
 
-  auto enum_neighbors = [&](uintV u, auto&& emit) {
-    const auto& all = G.get_edges_ref(u);
-    if (all.size() <= degree_threshold) {
-      for (const auto& e : all) {
-        const auto& ti = e.temporal_info;
-        if (ti.first <= t && t <= ti.second && pred_fun(e)) emit(e.v);
-      }
-    } else {
-      G.for_each_edge(u, preds, [&](const Edge& e) { emit(e.v); });
-    }
-  };
-  return BFSCore(source, G.num_vertices(), enum_neighbors);
-}
+    for (uintV u : frontier) {
+      const size_t l = static_cast<size_t>(csr.offsets[u]);
+      const size_t r = static_cast<size_t>(csr.offsets[u + 1]);
 
-// Online BFS via hybrid (NEW BFS style):
-// For each frontier vertex u, build a *materialized* neighbor list (sequence<uintV>),
-// then flatten all neighbors and filter by CAS on visited.
-template <typename Graph, typename PredFn>
-size_t OnlineBFS_Hybrid_Flattened(uintV source, const Graph& G, uintT t,
-                               PredFn pred_fun, size_t degree_threshold) {
-  using Edge = typename Graph::Edge;
-  using Predicate = typename Graph::Predicate;
-
-  std::vector<Predicate> preds;
-  preds.reserve(2);
-  preds.push_back(Predicate::Cover(t));
-  preds.push_back(Predicate::Custom([&](const Edge& e) { return pred_fun(e); }));
-
-  auto count_neighbors = [&](uintV u) -> size_t {
-    const auto& all = G.get_edges_ref(u);
-    if (all.size() <= degree_threshold) {
-      // brute exact count
-      size_t c = 0;
-      for (const auto& e : all) {
-        const auto& ti = e.temporal_info;
-        if (ti.first <= t && t <= ti.second && pred_fun(e)) c++;
-      }
-      return c;
-    } else {
-      // tree exact count
-      return (size_t)G.num_neighbors(u, preds);
-    }
-  };
-
-  auto fill_neighbors = [&](uintV u, uintV* out) {
-    const auto& all = G.get_edges_ref(u);
-    uintV* w = out;
-
-    if (all.size() <= degree_threshold) {
-      for (const auto& e : all) {
-        const auto& ti = e.temporal_info;
-        if (ti.first <= t && t <= ti.second && pred_fun(e)) {
-          *w++ = e.v;
+      for (size_t i = l; i < r; ++i) {
+        const uintV v = csr.edges[i];
+        if (!visited[v]) {
+          visited[v] = 1;
+          next.push_back(v);
+          ++visited_cnt;
         }
       }
-    } else {
-      // must emit exactly num_neighbors(u,preds) edges
-      G.for_each_edge(u, preds, [&](const Edge& e) { *w++ = e.v; });
     }
-  };
 
-  return BFSCore_Flattened(source, G.num_vertices(), count_neighbors, fill_neighbors);
+    frontier.swap(next);
+  }
+
+  return visited_cnt;
 }
+
 
 
 
@@ -514,6 +487,7 @@ void RunBenchWithPred(const Graph& G, uintV n, uintT tmax, uint64_t m, uintV sou
   const bool do_brute_snapshot = FLAGS_run_bruteforce_snapshot;
   const bool do_online_brute = FLAGS_run_online_bruteforce;
   const bool do_online_hybrid = FLAGS_hybrid_degree_threshold >= 0;
+  const bool do_static_serial = FLAGS_run_static_serial;
   const size_t hybrid_thr =
       do_online_hybrid ? (size_t)FLAGS_hybrid_degree_threshold : 0;
   const bool do_online_hybrid_flattened = (FLAGS_hybrid_degree_threshold >= 0) && FLAGS_run_online_hybrid_flattened;
@@ -539,6 +513,13 @@ void RunBenchWithPred(const Graph& G, uintV n, uintT tmax, uint64_t m, uintV sou
   size_t last_reach_online_tree = 0;
   size_t last_reach_online_brute = 0;
   size_t last_reach_online_hybrid = 0;
+
+  double sum_tree_static_serial_s = 0.0;
+  double sum_brute_static_serial_s = 0.0;
+
+  size_t last_reach_tree_static_serial = 0;
+  size_t last_reach_brute_static_serial = 0;
+
 auto bench_t0 = Clock::now();
   for (uint64_t i = 0; i < q; i++) {
     uintT t = ts[i];
@@ -559,6 +540,17 @@ auto bench_t0 = Clock::now();
     size_t reach_tree = StaticBFS(source, csr_tree);
     auto t3 = Clock::now();
     double tree_static_s = SecondsSince(t2, t3);
+
+    double tree_static_serial_s = 0.0;
+    size_t reach_tree_serial = 0;
+    if (do_static_serial) {
+      auto ts0 = Clock::now();
+      reach_tree_serial = StaticBFS_Serial(source, csr_tree);
+      auto ts1 = Clock::now();
+      tree_static_serial_s = SecondsSince(ts0, ts1);
+      sum_tree_static_serial_s += tree_static_serial_s;
+      last_reach_tree_static_serial = reach_tree_serial;
+    }
 
     auto t4 = Clock::now();
     size_t reach_online_tree = OnlineBFS_Tree(source, G, t, pred_fun);
@@ -583,6 +575,17 @@ auto bench_t0 = Clock::now();
       size_t reach_brute = StaticBFS(source, csr_brute);
       auto b3 = Clock::now();
       double brute_static_s = SecondsSince(b2, b3);
+
+      double brute_static_serial_s = 0.0;
+      size_t reach_brute_serial = 0;
+      if (do_static_serial) {
+        auto bs0 = Clock::now();
+        reach_brute_serial = StaticBFS_Serial(source, csr_brute);
+        auto bs1 = Clock::now();
+        brute_static_serial_s = SecondsSince(bs0, bs1);
+        sum_brute_static_serial_s += brute_static_serial_s;
+        last_reach_brute_static_serial = reach_brute_serial;
+      }
 
       sum_brute_export_s += brute_export_s;
       sum_brute_static_s += brute_static_s;
@@ -683,12 +686,20 @@ if (!FLAGS_dataset_tsv.empty()) {
   std::cout << "static_bfs_on_csr_s=" << (sum_tree_static_s / q) << "\n";
   std::cout << "avg_tree_total_export_plus_static_s=" << (sum_tree_total_s / q)
             << "\n";
+  if (FLAGS_run_static_serial) {
+    std::cout << "static_bfs_serial_on_csr_s="
+              << (sum_tree_static_serial_s / q) << "\n";
+  }
 
   if (FLAGS_run_bruteforce_snapshot) {
     std::cout << "avg_bruteforce_export_csr_s=" << (sum_brute_export_s / q)
               << "\n";
     std::cout << "avg_bruteforce_static_bfs_on_csr_s="
               << (sum_brute_static_s / q) << "\n";
+    if (FLAGS_run_static_serial) {
+      std::cout << "avg_bruteforce_static_bfs_serial_on_csr_s="
+                << (sum_brute_static_serial_s / q) << "\n";
+    }
     std::cout << "avg_bruteforce_total_export_plus_static_s="
               << (sum_brute_total_s / q) << "\n";
   }
@@ -710,10 +721,19 @@ if (!FLAGS_dataset_tsv.empty()) {
   std::cout << "sanity_last_reach_tree_static=" << last_reach_tree_static
             << " sanity_last_reach_online_interval=" << last_reach_online_tree
             << "\n";
+  if (FLAGS_run_static_serial) {
+    std::cout << "sanity_last_reach_tree_static_serial="
+              << last_reach_tree_static_serial << "\n";
+  }
   if (FLAGS_run_bruteforce_snapshot) {
     std::cout << "sanity_last_reach_bruteforce_static="
               << last_reach_brute_static << "\n";
-  }
+    if (FLAGS_run_static_serial) {
+      std::cout << "sanity_last_reach_bruteforce_static_serial="
+                << last_reach_brute_static_serial << "\n";
+    }
+
+    }
   if (FLAGS_hybrid_degree_threshold >= 0) {
     std::cout << "sanity_last_reach_online_hybrid=" << last_reach_online_hybrid
               << "\n";

@@ -1,141 +1,110 @@
-#include <parlay/primitives.h>
-#include <parlay/sequence.h>
-
-#include <atomic>
-
-#include "debug.h"
+#pragma once
+#include "bfs_core.h"
 #include "temporal_graph.h"
+#include "interval_tree.h" 
+// Online BFS via brute-force scanning of adjacency lists.
+template <typename Graph, typename PredFn>
+size_t OnlineBFS_Brute(uintV source, const Graph& G, uintT t, PredFn pred_fun) {
+  
+  auto enum_neighbors = [&](uintV u, auto&& emit) {
+    const auto& all = G.get_edges_ref(u);
+    for (const auto& e : all) {
+      const auto& ti = e.temporal_info;
+      if (ti.first <= t && t <= ti.second && pred_fun(e)) emit(e.v);
+    }
+  };
+  return BFSCore(source, G.num_vertices(), enum_neighbors);
+}
+// Online BFS via TemporalGraph neighbor queries.
+// FAST: for_each_edge (no allocations).
+template <typename Graph, typename PredFn>
+size_t OnlineBFS_Tree(uintV source, const Graph& G, uintT t, PredFn pred_fun) {
+  using Edge = typename Graph::Edge;
+  using Predicate = typename Graph::Predicate;
 
-template <typename Graph>
-auto BFS(uintV start, const Graph& G) {
-  using nested_seq = parlay::sequence<parlay::sequence<uintV>>;
-  auto visited = parlay::tabulate<std::atomic<bool>>(
-      G.num_vertices(),
-      [start](long i) { return (i == start) ? true : false; });
+  std::vector<Predicate> preds;
+  preds.reserve(2);
+  preds.push_back(Predicate::Cover(t));
+  preds.push_back(Predicate::Custom([&](const Edge& e) { return pred_fun(e); }));
 
-  parlay::sequence<uintV> frontier(1, start);
-  nested_seq frontiers;
-  while (frontier.size() > 0) {
-    frontiers.push_back(frontier);
-
-    auto out = parlay::flatten(parlay::map(frontier, [&](uintV u) {
-      auto adj = G.GetEdges(u, [&](const auto& e) { return e.temporal_info >= 0; });
-      return parlay::map(adj,
-                         [&](const typename Graph::Edge& e) { return e.v; });
-    }));
-
-    frontier = filter(out, [&](uintV v) {
-      bool expected = false;
-      return (!visited[v]) &&
-             visited[v].compare_exchange_strong(expected, true);
-    });
-  }
-
-  return frontiers;
+  auto enum_neighbors = [&](uintV u, auto&& emit) {
+    G.for_each_edge(u, preds, [&](const Edge& e) { emit(e.v); });
+  };
+  return BFSCore(source, G.num_vertices(), enum_neighbors);
 }
 
-// ------------------------------------------------------------
-// BFS core: all BFS variants share the same frontier build.
-// Differences only come from neighbor enumeration.
-// ------------------------------------------------------------
-template <typename NeighborEnum>
-size_t BFSCore(uintV source, uintV n, NeighborEnum enum_neighbors) {
-  auto visited = parlay::tabulate<std::atomic<bool>>(
-      n, [source](long i) { return (i == (long)source) ? true : false; });
+// Online BFS via hybrid: brute if outdeg<=thr else tree stabbing.
+template <typename Graph, typename PredFn>
+size_t OnlineBFS_Hybrid(uintV source, const Graph& G, uintT t, PredFn pred_fun,
+                        size_t degree_threshold) {
+  using Edge = typename Graph::Edge;
+  using Predicate = typename Graph::Predicate;
 
-  parlay::sequence<uintV> frontier(1, source);
-  size_t visited_cnt = 1;
+  std::vector<Predicate> preds;
+  preds.reserve(2);
+  preds.push_back(Predicate::Cover(t));
+  preds.push_back(Predicate::Custom([&](const Edge& e) { return pred_fun(e); }));
 
-  const size_t P = (size_t)parlay::num_workers();
-
-  while (!frontier.empty()) {
-    parlay::sequence<parlay::sequence<uintV>> local(P);
-
-    parlay::parallel_for(0, frontier.size(), [&](size_t i) {
-      uintV u = frontier[i];
-      size_t tid = (size_t)parlay::worker_id();
-      auto& buf = local[tid];
-
-      enum_neighbors(u, [&](uintV v) {
-        bool expected = false;
-        if (!visited[v].load(std::memory_order_relaxed) &&
-            visited[v].compare_exchange_strong(expected, true,
-                                               std::memory_order_relaxed)) {
-          buf.push_back(v);
-        }
-      });
-    });
-
-    size_t total = 0;
-    for (size_t t = 0; t < P; t++) total += local[t].size();
-
-    parlay::sequence<uintV> next =
-        parlay::sequence<uintV>::uninitialized(total);
-    parlay::sequence<size_t> offs(P + 1);
-    offs[0] = 0;
-    for (size_t t = 0; t < P; t++) offs[t + 1] = offs[t] + local[t].size();
-
-    parlay::parallel_for(0, P, [&](size_t t) {
-      size_t w = offs[t];
-      auto& buf = local[t];
-      for (size_t j = 0; j < buf.size(); j++) next[w + j] = buf[j];
-    });
-
-    frontier = std::move(next);
-    visited_cnt += frontier.size();
-  }
-
-  return visited_cnt;
-}
-
-
-template <typename NeighborCount, typename NeighborFill>
-size_t BFSCore_Flattened(uintV source, uintV n,
-                         NeighborCount count_neighbors,
-                         NeighborFill fill_neighbors) {
-  auto visited = parlay::tabulate<std::atomic<bool>>(
-      n, [source](long i) { return (i == (long)source) ? true : false; });
-
-  parlay::sequence<uintV> frontier(1, source);
-  size_t visited_cnt = 1;
-
-  while (!frontier.empty()) {
-    const size_t F = frontier.size();
-
-    // Pass A: count degrees for each frontier vertex
-    parlay::sequence<size_t> offsets(F+1);
-    offsets[0] = 0;
-    parlay::parallel_for(0, F, [&](size_t i) {
-      offsets[i+1] = count_neighbors(frontier[i]);
-    });
-
-    parlay::scan_inclusive_inplace(offsets);
-
-    // Allocate flat neighbor buffer
-    parlay::sequence<uintV> flat =
-        parlay::sequence<uintV>::uninitialized(offsets[F]);
-
-    // Pass B: fill neighbors into flat
-    parlay::parallel_for(0, F, [&](size_t i) {
-      uintV u = frontier[i];
-      uintV* out = flat.begin() + offsets[i];
-      fill_neighbors(u, out);  // must write exactly deg[i] items
-    });
-
-    // Filter by CAS -> next frontier
-    auto next = parlay::filter(flat, [&](uintV v) {
-      bool expected = false;
-      if (!visited[v].load(std::memory_order_relaxed) &&
-          visited[v].compare_exchange_strong(expected, true,
-                                             std::memory_order_relaxed)) {
-        return true;
+  auto enum_neighbors = [&](uintV u, auto&& emit) {
+    const auto& all = G.get_edges_ref(u);
+    if (all.size() <= degree_threshold) {
+      for (const auto& e : all) {
+        const auto& ti = e.temporal_info;
+        if (ti.first <= t && t <= ti.second && pred_fun(e)) emit(e.v);
       }
-      return false;
-    });
+    } else {
+      G.for_each_edge(u, preds, [&](const Edge& e) { emit(e.v); });
+    }
+  };
+  return BFSCore(source, G.num_vertices(), enum_neighbors);
+}
 
-    frontier = std::move(next);
-    visited_cnt += frontier.size();
-  }
+// Online BFS via hybrid (NEW BFS style):
+// For each frontier vertex u, build a *materialized* neighbor list (sequence<uintV>),
+// then flatten all neighbors and filter by CAS on visited.
+template <typename Graph, typename PredFn>
+size_t OnlineBFS_Hybrid_Flattened(uintV source, const Graph& G, uintT t,
+                               PredFn pred_fun, size_t degree_threshold) {
+  using Edge = typename Graph::Edge;
+  using Predicate = typename Graph::Predicate;
 
-  return visited_cnt;
+  std::vector<Predicate> preds;
+  preds.reserve(2);
+  preds.push_back(Predicate::Cover(t));
+  preds.push_back(Predicate::Custom([&](const Edge& e) { return pred_fun(e); }));
+
+  auto count_neighbors = [&](uintV u) -> size_t {
+    const auto& all = G.get_edges_ref(u);
+    if (all.size() <= degree_threshold) {
+      // brute exact count
+      size_t c = 0;
+      for (const auto& e : all) {
+        const auto& ti = e.temporal_info;
+        if (ti.first <= t && t <= ti.second && pred_fun(e)) c++;
+      }
+      return c;
+    } else {
+      // tree exact count
+      return (size_t)G.num_neighbors(u, preds);
+    }
+  };
+
+  auto fill_neighbors = [&](uintV u, uintV* out) {
+    const auto& all = G.get_edges_ref(u);
+    uintV* w = out;
+
+    if (all.size() <= degree_threshold) {
+      for (const auto& e : all) {
+        const auto& ti = e.temporal_info;
+        if (ti.first <= t && t <= ti.second && pred_fun(e)) {
+          *w++ = e.v;
+        }
+      }
+    } else {
+      // must emit exactly num_neighbors(u,preds) edges
+      G.for_each_edge(u, preds, [&](const Edge& e) { *w++ = e.v; });
+    }
+  };
+
+  return BFSCore_Flattened(source, G.num_vertices(), count_neighbors, fill_neighbors);
 }
