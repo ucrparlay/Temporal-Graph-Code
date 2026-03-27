@@ -200,11 +200,11 @@ def main():
                     help="single dataset file under dataset_dir")
     ap.add_argument("--out", type=str, default="thread_scaling_out",
                     help="output directory for logs/csv/plot")
-    ap.add_argument("--q", type=int, default=25, help="number of time points")
+    ap.add_argument("--q", type=int, default=10, help="number of time points")
     ap.add_argument("--pred", type=str, default="none",
                     help="none|even_v|even_w|v_lt_half")
     ap.add_argument("--hybrid_degree_threshold", type=int, default=256)
-    ap.add_argument("--threads", type=str, default="32,16,8,4,2,1",
+    ap.add_argument("--threads", type=str, default="40,32,24,16,8,4,2,1",
                     help="comma-separated thread counts to test")
     ap.add_argument("--run_static_serial_once", action="store_true",
                     help="also run one extra 1-thread job to collect static_bfs_serial_on_csr_s")
@@ -231,6 +231,17 @@ def main():
         pred=args.pred,
         hybrid_degree_threshold=args.hybrid_degree_threshold,
     )
+    serial_row = None
+    if args.run_static_serial_once:
+        print(f"[run] serial static bfs at threads=1 dataset={dataset_path.name}")
+        serial_row = run_once(
+            bin_path=bin_path,
+            dataset_path=dataset_path,
+            args_fixed=fixed,
+            threads=1,
+            out_dir=out_dir,
+            run_static_serial=True,
+        )
 
     rows = []
     for t in thread_list:
@@ -248,17 +259,7 @@ def main():
 
     df = pd.DataFrame(rows).sort_values("threads").reset_index(drop=True)
 
-    serial_row = None
-    if args.run_static_serial_once:
-        print(f"[run] serial static bfs at threads=1 dataset={dataset_path.name}")
-        serial_row = run_once(
-            bin_path=bin_path,
-            dataset_path=dataset_path,
-            args_fixed=fixed,
-            threads=1,
-            out_dir=out_dir,
-            run_static_serial=True,
-        )
+   
 
     csv_path = out_dir / "thread_scaling.csv"
     df.to_csv(csv_path, index=False)
@@ -320,11 +321,3 @@ if __name__ == "__main__":
     main()
 
 
-
-    #python3 test_thread_scaling.py \
-#  --bin ./interval_graph_bfs \
-#  --dataset_dir ../../dataset \
-#  --dataset antarctica.iv.tsv \
-##  --pred none \
- # --run_static_serial_once
- # */

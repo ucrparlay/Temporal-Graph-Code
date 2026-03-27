@@ -19,6 +19,65 @@ using VertexSet = parlay::sequence<uintV>;
 template <typename Edge>
 using EdgeSet = parlay::sequence<Edge>;
 
+namespace detail {
+
+// ---- detection helpers ----
+template <class C, class Edge, class = void>
+struct has_get_edges_ref : std::false_type {};
+template <class C, class Edge>
+struct has_get_edges_ref<C, Edge,
+    std::void_t<decltype(std::declval<const C&>().get_edges_ref(std::declval<uintV>()))>>
+    : std::true_type {};
+
+template <class C, class Pred, class = void>
+struct has_query : std::false_type {};
+template <class C, class Pred>
+struct has_query<C, Pred,
+    std::void_t<decltype(std::declval<const C&>().query(std::declval<uintV>(),
+                                                       std::declval<const std::vector<Pred>&>()))>>
+    : std::true_type {};
+
+template <class C, class Pred, class = void>
+struct has_num_neighbors : std::false_type {};
+template <class C, class Pred>
+struct has_num_neighbors<C, Pred,
+    std::void_t<decltype(std::declval<const C&>().num_neighbors(
+        std::declval<uintV>(), std::declval<const std::vector<Pred>&>()))>>
+    : std::true_type {};
+
+template <class C, class Pred, class Edge, class = void>
+struct has_for_each : std::false_type {};
+template <class C, class Pred, class Edge>
+struct has_for_each<C, Pred, Edge,
+    std::void_t<decltype(std::declval<const C&>().for_each(
+        std::declval<uintV>(),
+        std::declval<const std::vector<Pred>&>(),
+        std::declval<void(*)(const Edge&)>()))>>
+    : std::true_type {};
+
+template <class C, class = void>
+struct has_supported_predicates : std::false_type {};
+template <class C>
+struct has_supported_predicates<C,
+    std::void_t<decltype(std::declval<const C&>().supported_predicates())>>
+    : std::true_type {};
+
+template <class C, class = void>
+struct has_read_pbbs : std::false_type {};
+template <class C>
+struct has_read_pbbs<C,
+    std::void_t<decltype(std::declval<C&>().ReadFromPbbsFile(std::declval<const std::string&>()))>>
+    : std::true_type {};
+
+template <class C, class = void>
+struct has_num_vertices : std::false_type {};
+template <class C>
+struct has_num_vertices<C,
+    std::void_t<decltype(std::declval<const C&>().num_vertices())>>
+    : std::true_type {};
+
+}  // namespace detail
+
 template <typename Weight, typename TemporalInfo,
           typename Container = CSR<Weight, TemporalInfo>>
 class TemporalGraph {
@@ -38,22 +97,50 @@ class TemporalGraph {
   size_t num_edges() const { return container_.num_edges(); }
 
   size_t num_neighbors(uintV u, const std::vector<Predicate>& predicates) const {
-    return container_.num_neighbors(u, predicates);
+    if constexpr (detail::has_num_neighbors<Container, Predicate>::value) {
+      return container_.num_neighbors(u, predicates);
+    } else {
+      // fallback: count by filtering
+      return get_edges(u, predicates).size();
+    }
   }
 
   EdgeSet<Edge> get_edges(uintV u, const std::vector<Predicate>& predicates) const {
-    return container_.query(u, predicates);
+    if constexpr (detail::has_query<Container, Predicate>::value) {
+      return container_.query(u, predicates);
+    } else {
+      // fallback: scan all edges of u and filter by predicates
+      auto all = container_.get_edges(u);
+      if (predicates.empty()) return all;
+      return parlay::filter(all, [&](const Edge& e) {
+        return MatchAllPredicates(predicates, e);
+      });
+    }
   }
 
   EdgeSet<Edge> get_edges(uintV u) const { return container_.get_edges(u); }
 
+  // NOTE: for containers without get_edges_ref (e.g., CSR),
+  // this returns a thread_local buffer that is overwritten on each call.
   const parlay::sequence<Edge>& get_edges_ref(uintV u) const {
-    return container_.get_edges_ref(u);
+    if constexpr (detail::has_get_edges_ref<Container, Edge>::value) {
+      return container_.get_edges_ref(u);
+    } else {
+      thread_local parlay::sequence<Edge> tls_buf;
+      tls_buf = container_.get_edges(u);  // copy
+      return tls_buf;
+    }
   }
 
   template <class Visitor>
   void for_each_edge(uintV u, const std::vector<Predicate>& predicates, Visitor&& vis) const {
-    container_.for_each(u, predicates, std::forward<Visitor>(vis));
+    if constexpr (detail::has_for_each<Container, Predicate, Edge>::value) {
+      container_.for_each(u, predicates, std::forward<Visitor>(vis));
+    } else {
+      // fallback: materialize then visit
+      auto es = get_edges(u, predicates);
+      for (const auto& e : es) vis(e);
+    }
   }
 
   template <class F>
@@ -77,7 +164,12 @@ class TemporalGraph {
   }
 
   std::vector<PredicateKind> supported_predicates() const {
-    return container_.supported_predicates();
+    if constexpr (detail::has_supported_predicates<Container>::value) {
+      return container_.supported_predicates();
+    } else {
+      // fallback: unknown / no acceleration info
+      return {};
+    }
   }
 
   // Compatibility wrappers with previous API names.
@@ -90,10 +182,18 @@ class TemporalGraph {
   }
 
   void ReadFromPbbsFile(const std::string& filename) {
-    container_.ReadFromPbbsFile(filename);
-    n_ = container_.num_vertices();
+    if constexpr (detail::has_read_pbbs<Container>::value) {
+      container_.ReadFromPbbsFile(filename);
+      if constexpr (detail::has_num_vertices<Container>::value) {
+        n_ = container_.num_vertices();
+      }
+    } else {
+      // If your CSR doesn't support this loader, keep behavior explicit.
+      throw std::runtime_error("ReadFromPbbsFile not supported by this Container");
+    }
   }
 
+  // -------------------- Extracted static CSR --------------------
   struct ExtractedGraph {
     uintV n;
     parlay::sequence<size_t> offsets;  // size n+1
@@ -101,6 +201,8 @@ class TemporalGraph {
     size_t m() const { return edges.size(); }
   };
 
+  // FAST extraction using num_neighbors + for_each_edge (works for any container;
+  // CSR will fallback-materialize per u, interval tree stays streaming fast).
   ExtractedGraph extract_graph(const std::vector<Predicate>& predicates) const {
     uintV n = num_vertices();
     parlay::sequence<size_t> deg(n);
@@ -125,6 +227,7 @@ class TemporalGraph {
     return ExtractedGraph{n, std::move(offsets), std::move(out)};
   }
 
+  // Brute-force extraction for interval graphs only (scans get_edges_ref(u)).
   template <typename PredFn, typename TI = TemporalInfo>
   typename std::enable_if<std::is_same<TI, TimeInterval>::value, ExtractedGraph>::type
   extract_graph_bruteforce(uintT t, PredFn pred_fun) const {
@@ -161,6 +264,7 @@ class TemporalGraph {
 
     return ExtractedGraph{n, std::move(offsets), std::move(out)};
   }
+
  private:
   uintV n_;
   Container container_;

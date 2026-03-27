@@ -187,6 +187,9 @@ def main():
           #  "south-america.bin",
           #  "antarctica.iv.tsv",
              "wikipedia.iv.tsv",
+             "sx-stackoverflow0.1.iv.tsv",
+             "sx-stackoverflow1.iv.tsv", 
+            "sx-stackoverflow0.5.iv.tsv",
             # "yyy.bin",
         ]
 
