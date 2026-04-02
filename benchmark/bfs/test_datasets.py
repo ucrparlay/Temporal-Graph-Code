@@ -153,7 +153,7 @@ def main():
     ap.add_argument("--out", type=str, default="bar_datasets_out",
                     help="output directory for logs/csv/plot")
     ap.add_argument("--threads", type=int, default=8)
-    ap.add_argument("--q", type=int, default=100, help="number of time points")
+    ap.add_argument("--q", type=int, default=25, help="number of time points")
     ap.add_argument("--pred", type=str, default="none",
                     help="none|even_v|even_info|v_lt_half")
     ap.add_argument("--hybrid_degree_threshold", type=int, default=256)
@@ -187,6 +187,9 @@ def main():
           #  "south-america.bin",
           #  "antarctica.iv.tsv",
              "wikipedia.iv.tsv",
+             "sx-stackoverflow0.1.iv.tsv",
+             "sx-stackoverflow1.iv.tsv", 
+            "sx-stackoverflow0.5.iv.tsv",
             # "yyy.bin",
         ]
 

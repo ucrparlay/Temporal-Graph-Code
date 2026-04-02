@@ -23,8 +23,9 @@ struct ExtractionResult {
   double extract_time_s;
 };
 
-inline ExtractionResult ExtractStaticGraph(const TGraph& G,
-                                           const std::vector<Pred>& preds) {
+template <class GraphT, class PredT>
+inline ExtractionResult ExtractStaticGraph(const GraphT& G,
+                                           const std::vector<PredT>& preds) {
   auto t0 = Clock::now();
 
   uintV n = G.num_vertices();

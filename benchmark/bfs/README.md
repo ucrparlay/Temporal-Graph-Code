@@ -125,7 +125,7 @@ cmake .. make -j
 
 cd benchmark cp ../../benchmark/bfs/test_bfs2.py .
 
-PARLAY_NUM_THREADS=8 python test_bfs2.py
+PARLAY_NUM_THREADS=8 python test_datasets.py
 
 Results will be written to:
 
