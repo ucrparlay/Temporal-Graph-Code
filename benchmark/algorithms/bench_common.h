@@ -13,6 +13,8 @@
 #include "parlay/sequence.h"
 #include "temporal_graph.h"
 #include "utils/atomic.h"
+#include "temporal_graph.h"
+#include "interval_tree.h"
 
 // --------------- Common gflags ---------------
 
@@ -37,7 +39,7 @@ using Pred = TemporalPredicate<Timestamp, TEdge>;
 
 
 
-using IvGraph = TemporalIntervalGraphGeneric<Weight, CSR<Weight, TimeInterval>>;
+using IvGraph = TemporalGraph<Weight, TimeInterval, IntervalTreeContainer<Weight>>;
 using IvEdge  = TemporalEdge<Weight, TimeInterval>;
 using IvPred  = TemporalPredicate<TimeInterval, IvEdge>;
 

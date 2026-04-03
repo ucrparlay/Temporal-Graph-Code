@@ -483,6 +483,7 @@ void RunBenchWithPred(const Graph& G, uintV n, uintT tmax, uint64_t m, uintV sou
                       double build_s, uintT query_lo, uintT query_hi,
                       const std::vector<uintT>& ts, PredFn pred_fun) {
   const uint64_t q = (uint64_t)ts.size();
+  
 
   const bool do_brute_snapshot = FLAGS_run_bruteforce_snapshot;
   const bool do_online_brute = FLAGS_run_online_bruteforce;
@@ -522,7 +523,7 @@ void RunBenchWithPred(const Graph& G, uintV n, uintT tmax, uint64_t m, uintV sou
 
 auto bench_t0 = Clock::now();
   for (uint64_t i = 0; i < q; i++) {
-    uintT t = ts[i];
+    uintT t =1300000000;// ts[i];
 
     auto t0 = Clock::now();
 
@@ -550,6 +551,7 @@ auto bench_t0 = Clock::now();
       tree_static_serial_s = SecondsSince(ts0, ts1);
       sum_tree_static_serial_s += tree_static_serial_s;
       last_reach_tree_static_serial = reach_tree_serial;
+      cout<<"serial: "<<i<<" "<<tree_static_serial_s<<" "<<reach_tree_serial<<endl;
     }
 
     auto t4 = Clock::now();
@@ -564,11 +566,14 @@ auto bench_t0 = Clock::now();
 
     last_reach_tree_static = reach_tree;
     last_reach_online_tree = reach_online_tree;
-
+    cout<<source<<endl;
+    auto b0 = Clock::now();
+    auto csr_brute = G.extract_graph_bruteforce(t,pred_fun);
+    auto b1 = Clock::now();
     if (do_brute_snapshot) {
-      auto b0 = Clock::now();
-      auto csr_brute = G.extract_graph_bruteforce(t,pred_fun);
-      auto b1 = Clock::now();
+      
+      //auto csr_brute = G.extract_graph_bruteforce(t,pred_fun);
+      
       double brute_export_s = SecondsSince(b0, b1);
 
       auto b2 = Clock::now();
@@ -576,22 +581,26 @@ auto bench_t0 = Clock::now();
       auto b3 = Clock::now();
       double brute_static_s = SecondsSince(b2, b3);
 
+      
+      
+
+      sum_brute_export_s += brute_export_s;
+      sum_brute_static_s += brute_static_s;
+      sum_brute_total_s += (brute_export_s + brute_static_s);
+      last_reach_brute_static = reach_brute;
+      cout<<"brute: "<<i<<" "<<brute_static_s<<" "<<reach_brute<<endl;
+    }
+    if (do_static_serial) {
       double brute_static_serial_s = 0.0;
       size_t reach_brute_serial = 0;
-      if (do_static_serial) {
         auto bs0 = Clock::now();
         reach_brute_serial = StaticBFS_Serial(source, csr_brute);
         auto bs1 = Clock::now();
         brute_static_serial_s = SecondsSince(bs0, bs1);
         sum_brute_static_serial_s += brute_static_serial_s;
         last_reach_brute_static_serial = reach_brute_serial;
+        cout<<"serial: "<<i<<" "<<brute_static_serial_s<<" "<<reach_brute_serial<<endl;
       }
-
-      sum_brute_export_s += brute_export_s;
-      sum_brute_static_s += brute_static_s;
-      sum_brute_total_s += (brute_export_s + brute_static_s);
-      last_reach_brute_static = reach_brute;
-    }
 
     if (do_online_hybrid) {
       auto h0 = Clock::now();
@@ -600,6 +609,7 @@ auto bench_t0 = Clock::now();
       double online_hybrid_s = SecondsSince(h0, h1);
       sum_online_hybrid_s += online_hybrid_s;
       last_reach_online_hybrid = reach_h;
+      cout<<"hybrid: "<<i<<" "<<online_hybrid_s<<" "<<reach_h<<endl;
     }
 
     if (do_online_brute) {
@@ -609,6 +619,7 @@ auto bench_t0 = Clock::now();
       double online_brute_s = SecondsSince(ob0, ob1);
       sum_online_brute_s += online_brute_s;
       last_reach_online_brute = reach_ob;
+      cout<<"onlinebrute: "<<i<<" "<<online_brute_s<<" "<<reach_ob<<endl;
     }
     if (do_online_hybrid_flattened) {
       auto hn0 = Clock::now();
@@ -618,6 +629,7 @@ auto bench_t0 = Clock::now();
       double online_hybrid_flattened_s = SecondsSince(hn0, hn1);
       sum_online_hybrid_flattened_s += online_hybrid_flattened_s;
       last_reach_online_hybrid_flattened = reach_hn;
+      cout<<"hybrid_flattened: "<<i<<" "<<online_hybrid_flattened_s<<" "<<reach_hn<<endl;
     }
 
 

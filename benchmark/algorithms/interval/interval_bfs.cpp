@@ -1,4 +1,5 @@
 #include "algorithms/bench_common.h"
+#include "../../bfs/bfs_core.h"
 
 
 DEFINE_bool(temporal_bfs_use_streaming_hybrid, false,
@@ -10,63 +11,6 @@ DEFINE_int64(temporal_bfs_degree_threshold, 256,
              "degree threshold for streaming hybrid BFS: brute scan when "
              "outdegree<=thr, otherwise use for_each_edge; set <0 to always "
              "use for_each_edge");
-
-// ------------------------------------------------------------
-// Streaming BFS core 
-// ------------------------------------------------------------
-template <typename NeighborEnum>
-size_t BFSCore_Streaming(uintV source, uintV n, NeighborEnum enum_neighbors) {
-  if (source >= n) return 0;
-
-  auto visited = parlay::tabulate<std::atomic<bool>>(
-      n, [source](long i) { return i == (long)source; });
-
-  VertexSet frontier(1, source);
-  size_t visited_cnt = 1;
-
-  const size_t P = (size_t)parlay::num_workers();
-
-  while (!frontier.empty()) {
-    parlay::sequence<parlay::sequence<uintV>> local(P);
-
-    parlay::parallel_for(0, frontier.size(), [&](size_t i) {
-      uintV u = frontier[i];
-      size_t tid = (size_t)parlay::worker_id();
-      auto& buf = local[tid];
-
-      auto try_emit = [&](uintV v) {
-        bool expected = false;
-        if (!visited[v].load(std::memory_order_relaxed) &&
-            visited[v].compare_exchange_strong(expected, true,
-                                               std::memory_order_relaxed)) {
-          buf.push_back(v);
-        }
-      };
-
-      enum_neighbors(u, try_emit);
-    });
-
-    size_t total = 0;
-    for (size_t t = 0; t < P; t++) total += local[t].size();
-
-    VertexSet next = VertexSet::uninitialized(total);
-
-    parlay::sequence<size_t> offs(P + 1);
-    offs[0] = 0;
-    for (size_t t = 0; t < P; t++) offs[t + 1] = offs[t] + local[t].size();
-
-    parlay::parallel_for(0, P, [&](size_t t) {
-      size_t w = offs[t];
-      auto& buf = local[t];
-      for (size_t j = 0; j < buf.size(); j++) next[w + j] = buf[j];
-    });
-
-    frontier = std::move(next);
-    visited_cnt += frontier.size();
-  }
-
-  return visited_cnt;
-}
 
 // ------------------------------------------------------------
 // Original baseline 
@@ -134,13 +78,13 @@ size_t TemporalBFS_StreamingHybrid(uintV source, const GraphT& G,
     }
   };
 
-  return BFSCore_Streaming(source, n, enum_neighbors);
+  return BFSCore(source, n, enum_neighbors);
 }
 
 int main(int argc, char** argv) {
   gflags::ParseCommandLineFlags(&argc, &argv, true);
 
-  std::cout << "[temporal_bfs] Loading graph...\n";
+  std::cout << "[temporal_bfs] Loading graph..."<<std::endl;
   auto t_load0 = Clock::now();
 
   if (FLAGS_graph_type == "timestamp") {

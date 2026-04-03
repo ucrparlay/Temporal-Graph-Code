@@ -148,17 +148,16 @@ class CenteredIntervalTree {
   int BuildRec(const parlay::sequence<Edge>& intervals) {
     const int id = static_cast<int>(nodes_.size());
     nodes_.push_back(Node{});
-    Node& node = nodes_.back();
 
     if (intervals.size() <= leaf_cutoff_) {
-      node.is_leaf = true;
-      node.leaf_off = leaf_edges_.size();
-      node.leaf_len = intervals.size();
+      nodes_[id].is_leaf = true;
+      nodes_[id].leaf_off = leaf_edges_.size();
+      nodes_[id].leaf_len = intervals.size();
       leaf_edges_.append(intervals);
       return id;
     }
 
-    node.center = ChooseCenter(intervals);
+    nodes_[id].center = ChooseCenter(intervals);
 
     parlay::sequence<Edge> left_seq, right_seq, cross_seq;
     left_seq.reserve(intervals.size() / 2);
@@ -166,18 +165,17 @@ class CenteredIntervalTree {
     cross_seq.reserve(intervals.size());
 
     for (const auto& e : intervals) {
-      if (EdgeEd(e) < node.center) {
+      if (EdgeEd(e) < nodes_[id].center) {
         left_seq.push_back(e);
-      } else if (EdgeSt(e) > node.center) {
+      } else if (EdgeSt(e) > nodes_[id].center) {
         right_seq.push_back(e);
       } else {
         cross_seq.push_back(e);
       }
     }
 
-    // cross_by_start (st asc)
-    node.start_off = start_edges_.size();
-    node.start_len = cross_seq.size();
+    nodes_[id].start_off = start_edges_.size();
+    nodes_[id].start_len = cross_seq.size();
     {
       parlay::sequence<Edge> cross_by_start = cross_seq;
       parlay::sort_inplace(cross_by_start, [](const Edge& a, const Edge& b) {
@@ -189,9 +187,8 @@ class CenteredIntervalTree {
       start_edges_.append(cross_by_start);
     }
 
-    // cross_by_end (ed desc)
-    node.end_off = end_edges_.size();
-    node.end_len = cross_seq.size();
+    nodes_[id].end_off = end_edges_.size();
+    nodes_[id].end_len = cross_seq.size();
     {
       parlay::sequence<Edge> cross_by_end = std::move(cross_seq);
       parlay::sort_inplace(cross_by_end, [](const Edge& a, const Edge& b) {
@@ -203,8 +200,11 @@ class CenteredIntervalTree {
       end_edges_.append(cross_by_end);
     }
 
-    node.left = left_seq.empty() ? -1 : BuildRec(left_seq);
-    node.right = right_seq.empty() ? -1 : BuildRec(right_seq);
+    int left_id = left_seq.empty() ? -1 : BuildRec(left_seq);
+    int right_id = right_seq.empty() ? -1 : BuildRec(right_seq);
+
+    nodes_[id].left = left_id;
+    nodes_[id].right = right_id;
     return id;
   }
 
