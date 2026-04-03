@@ -1,5 +1,10 @@
 // --graph_type=timestamp
 #include "algorithms/static/static_common.h"
+#include "../../bfs/bfs_core.h"
+
+DEFINE_bool(temporal_bfs_use_streaming, false,
+            "if true, use streaming BFS (container for_each_edge); default runs the original "
+            "flatten-based TemporalBFS");
 
 DEFINE_bool(run_static_serial_once, false,
             "if true, run ONLY the serial static BFS baseline");
@@ -36,6 +41,20 @@ size_t StaticBFS(uintV source, const StaticGraph& SG) {
 
   return visited_cnt;
 }
+
+// Static BFS on CSR snapshot (outgoing adjacency).
+template <class CSR>
+size_t StaticBFS_Streaming(uintV source, const CSR& csr) {
+
+  auto enum_neighbors = [&](uintV u, auto&& visit) {
+    size_t l = (size_t)csr.offsets[u];
+    size_t r = (size_t)csr.offsets[u + 1];
+    for (size_t i = l; i < r; i++) visit(csr.edges[i]);
+  };
+
+  return BFSCore(source, csr.n, enum_neighbors);
+}
+
 
 static size_t StaticBFS_Serial(uintV source, const StaticGraph& SG) {
   const uintV n = SG.num_vertices();
@@ -158,6 +177,9 @@ int main(int argc, char** argv) {
       if (FLAGS_run_static_serial_once) {
         reached = StaticBFS_Serial(source, SG);
       } else {
+        if (FLAGS_temporal_bfs_use_streaming) 
+          reached = StaticBFS_Streaming(source, SG);
+        else 
         reached = StaticBFS(source, SG);
       }
 

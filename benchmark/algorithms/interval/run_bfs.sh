@@ -6,14 +6,17 @@ export NUMEXPR_NUM_THREADS=32
 
 inputs=(
   "/data/phwang/dataset/wikipedia.iv.tsv"
+ #"/data/phwang/dataset/sx-stackoverflow0.1.iv.tsv"
 )
 
 ts_starts=(
   "1300000000"
+ # "1350000000"
 )
 
 sources=(
   "171"
+ # "22656 "
 )
 
 rounds=3
@@ -49,4 +52,6 @@ for ((i=0; i<n; i++)); do
   ./interval_bfs $(run_common_args "$input" "$ts_start" "$ts_end" "$source") \
     --temporal_bfs_use_streaming_hybrid=true
   ./static_bfs  $(run_common_args "$input" "$ts_start" "$ts_end" "$source")
+  ./static_bfs  $(run_common_args "$input" "$ts_start" "$ts_end" "$source") \
+    --temporal_bfs_use_streaming=true
 done
