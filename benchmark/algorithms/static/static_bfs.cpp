@@ -90,7 +90,7 @@ int main(int argc, char** argv) {
 
     auto preds = MakeWindowPredicates(FLAGS_ts_start, FLAGS_ts_end);
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
-    StaticGraph SG(std::move(eg));
+    StaticGraph SG = std::move(eg);
 
     uintV source = FLAGS_source;
     std::cout << "[static_bfs] source=" << source
@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
 
     auto preds = MakeIntervalPredicates(FLAGS_ts_start, FLAGS_ts_end);
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
-    StaticGraph SG(std::move(eg));
+    StaticGraph SG = std::move(eg);
 
     uintV source = FLAGS_source;
     std::cout << "[static_bfs] source=" << source

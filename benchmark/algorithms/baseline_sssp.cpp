@@ -1,11 +1,11 @@
 #include <climits>
-#include <queue>
 
 #include "algorithms/bench_common.h"
 
 struct SSSPResult {
   parlay::sequence<int> dist;
   size_t reachable;
+  int iterations;
 };
 
 SSSPResult BaselineSSSP(uintV source, const StaticCSR& G) {
@@ -15,32 +15,39 @@ SSSPResult BaselineSSSP(uintV source, const StaticCSR& G) {
   auto dist = parlay::tabulate<int>(
       n, [&](size_t i) { return (i == source) ? 0 : INF; });
 
-  // Dijkstra with priority queue.
-  using PQEntry = std::pair<int, uintV>;  // (distance, vertex)
-  std::priority_queue<PQEntry, std::vector<PQEntry>, std::greater<PQEntry>> pq;
-  pq.push({0, source});
+  // Frontier-based Bellman-Ford (weight = 1 for all edges).
+  VertexSet frontier(1, source);
 
-  while (!pq.empty()) {
-    auto [d, u] = pq.top();
-    pq.pop();
-    if (d > dist[u]) continue;
+  int iter = 0;
+  while (!frontier.empty() && iter < (int)n - 1) {
+    struct RelaxEdge { uintV v; int new_dist; };
+    auto edge_sets = parlay::map(frontier, [&](uintV u) {
+      size_t start = G.offsets[u], end = G.offsets[u + 1];
+      return parlay::tabulate<RelaxEdge>(end - start, [&](size_t j) {
+        return RelaxEdge{G.edges[start + j], dist[u] + 1};
+      });
+    });
+    auto all_edges = parlay::flatten(edge_sets);
 
-    for (size_t j = G.offsets[u]; j < G.offsets[u + 1]; j++) {
-      int new_dist = dist[u] + 1;
-      uintV v = G.edges[j];
-      if (new_dist < dist[v]) {
-        dist[v] = new_dist;
-        pq.push({new_dist, v});
+    auto candidates = parlay::map(all_edges, [&](const RelaxEdge& re) -> uintV {
+      if (write_min(&dist[re.v], re.new_dist)) {
+        return re.v;
       }
-    }
+      return kNoVertex;
+    });
+
+    auto next = parlay::filter(candidates,
+                               [](uintV v) { return v != kNoVertex; });
+    frontier = parlay::remove_duplicates(next);
+    iter++;
   }
 
-  size_t reachable = 0;
-  for (uintV i = 0; i < n; i++) {
-    if (dist[i] < INF) reachable++;
-  }
+  auto reachable_flags = parlay::tabulate<size_t>(n, [&](size_t i) {
+    return dist[i] < INF ? 1 : 0;
+  });
+  size_t reachable = parlay::reduce(reachable_flags, parlay::addm<size_t>());
 
-  return {std::move(dist), reachable};
+  return {std::move(dist), reachable, iter};
 }
 
 int main(int argc, char** argv) {
@@ -70,6 +77,7 @@ int main(int argc, char** argv) {
 
   double total_time = 0.0;
   size_t last_reachable = 0;
+  int last_iters = 0;
   for (uint32_t r = 0; r < FLAGS_rounds; r++) {
     auto t0 = Clock::now();
     auto result = BaselineSSSP(source, snapshot);
@@ -77,12 +85,15 @@ int main(int argc, char** argv) {
     double elapsed = SecondsSince(t0, t1);
     total_time += elapsed;
     last_reachable = result.reachable;
+    last_iters = result.iterations;
     std::cout << "[baseline_sssp] round=" << r
               << " reachable=" << result.reachable
+              << " iters=" << result.iterations
               << " time_s=" << elapsed << "\n";
   }
 
   std::cout << "[baseline_sssp] avg_time_s=" << (total_time / FLAGS_rounds)
-            << " reachable=" << last_reachable << "\n";
+            << " reachable=" << last_reachable
+            << " iters=" << last_iters << "\n";
   return 0;
 }

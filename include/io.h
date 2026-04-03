@@ -107,6 +107,7 @@ inline std::string data_type_to_string(DataType wt) {
     case DataType::FLOAT64:
       return "double";
   }
+  return "Unknown";
 }
 inline constexpr uint64_t data_type_to_size(DataType wt) {
   switch (wt) {
@@ -133,6 +134,7 @@ inline constexpr uint64_t data_type_to_size(DataType wt) {
     case DataType::FLOAT64:
       return 8;
   }
+  return 0;
 }
 constexpr bool data_type_is_integer(DataType wt) {
   switch (wt) {
@@ -150,6 +152,7 @@ constexpr bool data_type_is_integer(DataType wt) {
     case DataType::FLOAT64:
       return false;
   }
+  return false;
 }
 
 enum class UpdateInfo : uint8_t { INSERT = 0, DELETE = 1 };
@@ -178,8 +181,7 @@ struct GraphHeader {
   GraphHeader(const std::string& filename) {
     std::ifstream in(filename, std::ios::binary);
     if (!in) {
-      std::cerr << "Could not open file";
-      return;
+      throw std::runtime_error("GraphHeader: could not open file: " + filename);
     }
 
     in.read(reinterpret_cast<char*>(&num_vertices), sizeof(num_vertices));
@@ -228,8 +230,8 @@ class InputGraph {
   GraphHeader header = {};
 
   void* mapped = nullptr;
-  bool valid;
-  size_t filesize = -1;
+  bool valid = false;
+  size_t filesize = 0;
   static constexpr uint64_t header_size = GraphHeader::header_size_in_bytes;
   static constexpr uint64_t src_offset = 0;
 
@@ -253,6 +255,11 @@ class InputGraph {
  public:
   InputGraph(const std::string& filename) {
     header = GraphHeader(filename);
+    if (header.vertex_id_type == DataType::NONE ||
+        header.timestamp_type == DataType::NONE) {
+      throw std::runtime_error("InputGraph: failed to read header from file: " +
+                               filename);
+    }
     row_size = get_row_size();
     dest_offset = src_offset + data_type_to_size(header.vertex_id_type);
     ts_offset = dest_offset + data_type_to_size(header.vertex_id_type);
@@ -261,26 +268,23 @@ class InputGraph {
 
     int fd = open(filename.c_str(), O_RDONLY);
     if (fd == -1) {
-      std::cerr << "issue opening file";
-      valid = false;
-      return;
+      throw std::runtime_error("InputGraph: issue opening file: " + filename);
     }
 
     struct stat st;
     if (fstat(fd, &st) == -1) {
-      std::cerr << "issue fstating file";
-      valid = false;
-      return;
+      close(fd);
+      throw std::runtime_error("InputGraph: issue fstating file: " + filename);
     }
     filesize = st.st_size;
     mapped = mmap(nullptr, filesize, PROT_READ, MAP_PRIVATE, fd, 0);
     close(fd);
 
     if (mapped == MAP_FAILED) {
-      std::cerr << "issue mmaping file";
-      valid = false;
-      return;
+      mapped = nullptr;
+      throw std::runtime_error("InputGraph: issue mmaping file: " + filename);
     }
+    valid = true;
   }
   template <typename type = void>
   uint64_t get_row_src(uint64_t i) {
@@ -554,7 +558,11 @@ class InputGraph {
                                             row_size * i + info_offset);
     }
   }
-  ~InputGraph() { munmap(mapped, filesize); }
+  ~InputGraph() {
+    if (valid && mapped != nullptr && filesize > 0) {
+      munmap(mapped, filesize);
+    }
+  }
 
   void print_summary() const {
     std::cout << "InputGraph summary:\n";

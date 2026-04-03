@@ -59,5 +59,7 @@ inline ExtractionResult ExtractStaticGraph(const GraphT& G,
   std::cout << "[extract] n=" << n << " m=" << offsets[n]
             << " extract_s=" << elapsed << "\n";
 
-  return {StaticGraph{n, std::move(offsets), std::move(edges)}, elapsed};
+  ExtractionResult result{
+      StaticGraph{n, std::move(offsets), std::move(edges)}, elapsed};
+  return result;
 }

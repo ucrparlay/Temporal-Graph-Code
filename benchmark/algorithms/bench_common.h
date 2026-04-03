@@ -20,6 +20,9 @@ DEFINE_string(input, "", "path to input graph file (.txt or .bin)");
 DEFINE_string(format, "txt", "input format: 'txt' or 'bin'");
 DEFINE_uint32(ts_start, 0, "temporal window start timestamp");
 DEFINE_uint32(ts_end, UINT32_MAX, "temporal window end timestamp");
+DEFINE_uint32(tmax_override, 0,
+              "if >0, override inferred tmax=max_ts+1 when converting "
+              "timestamp .bin to interval edges");
 DEFINE_uint32(source, 0, "source vertex (for BFS, SSSP)");
 DEFINE_uint32(rounds, 5, "number of benchmark rounds");
 DEFINE_bool(bidirectional, true, "add reverse edges for undirected semantics");
@@ -61,7 +64,10 @@ inline std::vector<IvPred> MakeIntervalPredicates(uint32_t ts_start,
   if (ts_start == ts_end) {
     return {IvPred::Cover(ts_start)};
   }
-  return {IvPred::Cover(ts_start)};
+  // Overlap: interval [l, r] overlaps [ts_start, ts_end] iff l <= ts_end && r >= ts_start
+  return {IvPred::Custom([ts_start, ts_end](const IvEdge& e) {
+    return e.temporal_info.first <= ts_end && e.temporal_info.second >= ts_start;
+  })};
 }
 // --------------- Graph loading ---------------
 
@@ -145,9 +151,96 @@ inline IvGraph LoadIntervalGraph() {
     }
 
     return IvGraph(max_v + 1, edges);
+  } else if (FLAGS_format == "bin") {
+    auto [updates, n_raw] =
+        IO::get_unweighted_graph_edges<uint32_t, uint32_t>(
+            FLAGS_input, /*shuffle=*/false, /*max_edges_to_read=*/-1);
+    if (updates.empty()) {
+      std::cerr << "Error: dataset has 0 updates: " << FLAGS_input << "\n";
+      std::exit(1);
+    }
+
+    parlay::integer_sort_inplace(
+        updates, [&](auto const& t) { return (uint64_t)std::get<3>(t); });
+    parlay::sort_inplace(updates, [](auto const& a, auto const& b) {
+      uint32_t au = (uint32_t)std::get<0>(a), av = (uint32_t)std::get<1>(a);
+      uint32_t bu = (uint32_t)std::get<0>(b), bv = (uint32_t)std::get<1>(b);
+      uint32_t at = (uint32_t)std::get<3>(a), bt = (uint32_t)std::get<3>(b);
+      if (au != bu) return au < bu;
+      if (av != bv) return av < bv;
+      return at < bt;
+    });
+
+    const uint32_t max_ts_raw = (uint32_t)std::get<3>(updates.back());
+    const uint32_t inferred_tmax =
+        (FLAGS_tmax_override > 0) ? FLAGS_tmax_override : (max_ts_raw + 1u);
+    if (inferred_tmax == 0) {
+      std::cerr << "Error: inferred_tmax==0 for " << FLAGS_input << "\n";
+      std::exit(1);
+    }
+
+    parlay::sequence<IvEdge> edges;
+    edges.reserve(updates.size() / 2 + 1);
+
+    auto push_interval = [&](uint32_t u, uint32_t v, uint32_t st,
+                             uint32_t ed) {
+      if (st > ed) return;
+      if (st >= inferred_tmax) return;
+      if (ed >= inferred_tmax) ed = inferred_tmax - 1;
+      edges.push_back({(uintV)u, (uintV)v, 1, {(uintT)st, (uintT)ed}});
+    };
+
+    uint32_t cur_u = (uint32_t)std::get<0>(updates[0]);
+    uint32_t cur_v = (uint32_t)std::get<1>(updates[0]);
+    bool active = false;
+    uint32_t cur_st = 0;
+
+    auto flush_edge = [&]() {
+      if (active) {
+        push_interval(cur_u, cur_v, cur_st, inferred_tmax - 1u);
+        active = false;
+      }
+    };
+
+    for (size_t i = 0; i < updates.size(); ++i) {
+      uint32_t u = (uint32_t)std::get<0>(updates[i]);
+      uint32_t v = (uint32_t)std::get<1>(updates[i]);
+      IO::UpdateInfo op = (IO::UpdateInfo)std::get<2>(updates[i]);
+      uint32_t ts = (uint32_t)std::get<3>(updates[i]);
+
+      if (u != cur_u || v != cur_v) {
+        flush_edge();
+        cur_u = u;
+        cur_v = v;
+        active = false;
+      }
+
+      if (op == IO::UpdateInfo::INSERT) {
+        if (!active) {
+          active = true;
+          cur_st = ts;
+        }
+      } else if (active) {
+        uint32_t ed = (ts == 0) ? 0u : (ts - 1u);
+        push_interval(cur_u, cur_v, cur_st, ed);
+        active = false;
+      }
+    }
+    flush_edge();
+
+    if (FLAGS_bidirectional) {
+      size_t orig = edges.size();
+      edges.resize(orig * 2);
+      parlay::parallel_for(0, orig, [&](size_t i) {
+        edges[orig + i] = {edges[i].v, edges[i].u, edges[i].w,
+                           edges[i].temporal_info};
+      });
+    }
+
+    return IvGraph((uintV)n_raw, edges);
   } else {
     std::cerr << "Error: unknown interval --format=" << FLAGS_format
-              << " (use 'iv_tsv' for now)\n";
+              << " (use 'iv_tsv' or 'bin')\n";
     std::exit(1);
   }
 }

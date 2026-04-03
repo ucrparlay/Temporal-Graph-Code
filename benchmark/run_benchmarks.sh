@@ -12,25 +12,41 @@ cmake .. -DCMAKE_BUILD_TYPE=Release
 cmake --build . -j"$(nproc)" --target \
     ts_range \
     temporal_bfs temporal_pagerank temporal_sssp temporal_cc bench_temporal_kcore \
+    interval_bfs interval_pagerank interval_sssp interval_cc interval_kcore \
     static_bfs static_pagerank static_sssp static_cc static_kcore
 echo "=== Build complete ==="
 echo ""
 
 # ---- Configuration ----
-BIN_DIR=/data/yliu908/graph/temporal/timestamp_graphs/
-GRAPHS=(
-    btc_stream_unweighted.bin
-    ethereum.bin
-    ia-online-ads-criteo-attrs.bin
+TIMESTAMP_BIN_DIR=/data/yliu908/graph/temporal/timestamp_graphs
+TIMESTAMP_GRAPHS=(
+    # btc_stream_unweighted.bin
+    # ethereum.bin
+    # ia-online-ads-criteo-attrs.bin
     ia-online-ads-criteo.bin
-    soc-bitcoin.bin
+    # soc-bitcoin.bin
 )
 
-BUILD_DIR="$(cd "$(dirname "$0")/../build/benchmark" && pwd)"
+INTERVAL_BIN_DIR=/data/xding9001/temporal/binary/interval_graphs
+INTERVAL_GRAPHS=(
+    africa.bin
+    # antarctica.bin
+    # australia-oceania.bin
+    # central-america.bin
+    north-america.bin
+    # south-america.bin
+    # wikipedia.bin
+)
 
-# On-the-fly temporal algorithms
-TEMPORAL_BIN=(temporal_bfs temporal_pagerank temporal_sssp temporal_cc bench_temporal_kcore)
-TEMPORAL_NAMES=(bfs pagerank sssp cc kcore)
+BUILD_DIR="$PROJECT_DIR/build/benchmark"
+
+# Timestamp online algorithms
+TIMESTAMP_ONLINE_BIN=(temporal_bfs temporal_pagerank temporal_sssp temporal_cc bench_temporal_kcore)
+TIMESTAMP_ONLINE_NAMES=(bfs pagerank sssp cc kcore)
+
+# Interval online algorithms
+INTERVAL_ONLINE_BIN=(interval_bfs interval_pagerank interval_sssp interval_cc interval_kcore)
+INTERVAL_ONLINE_NAMES=(bfs pagerank sssp cc kcore)
 
 # Static baseline algorithms (pre-extract then run)
 STATIC_BIN=(static_bfs static_pagerank static_sssp static_cc static_kcore)
@@ -44,13 +60,14 @@ WINDOWS=(
     "75,100"    # fourth quarter
     "0,50"      # first half
     "50,100"    # second half
-    "0,100"     # full range
+    # "0,100"     # full range
 )
 
 ROUNDS=${ROUNDS:-3}
 NUM_THREADS=${NUM_THREADS:-224}
-LOG_DIR=${LOG_DIR:-"$(dirname "$0")/results"}
-CSV_FILE=${CSV_FILE:-"${LOG_DIR}/benchmark_results.csv"}
+LOG_DIR=${LOG_DIR:-"$SCRIPT_DIR/results"}
+RUN_TAG=${RUN_TAG:-"$(date +%Y%m%d_%H%M%S)"}
+CSV_FILE=${CSV_FILE:-"${LOG_DIR}/benchmark_results_${RUN_TAG}.csv"}
 TS_RANGE_BIN="${BUILD_DIR}/ts_range"
 
 mkdir -p "$LOG_DIR"
@@ -76,8 +93,8 @@ fi
 
 run_algo() {
     local exe="$1" algo_name="$2" mode="$3" graph_name="$4" window_label="$5"
-    local ts_start="$6" ts_end="$7" n_vert="$8" n_edges="$9"
-    shift 9
+    local ts_start="$6" ts_end="$7" n_vert="$8" n_edges="$9" input_path="${10}" graph_type="${11}" format="${12}" needs_sudo="${13}"
+    shift 13
     local log_file="${LOG_DIR}/${graph_name}_${mode}_${algo_name}_${window_label}.log"
 
     if [[ ! -x "$exe" ]]; then
@@ -88,8 +105,9 @@ run_algo() {
     echo -n "    ${mode}/${algo_name} ... "
 
     local args=(
-        --input="${BIN_DIR}/${graph_name}.bin"
-        --format=bin
+        --input="$input_path"
+        --format="$format"
+        --graph_type="$graph_type"
         --ts_start="$ts_start"
         --ts_end="$ts_end"
         --rounds="$ROUNDS"
@@ -103,7 +121,12 @@ run_algo() {
         args+=(--max_iters=20)
     fi
 
-    if "$exe" "${args[@]}" > "$log_file" 2>&1; then
+    local cmd=("$exe" "${args[@]}")
+    if [[ "$needs_sudo" == "true" ]]; then
+        cmd=(sudo "${cmd[@]}")
+    fi
+
+    if "${cmd[@]}" > "$log_file" 2>&1; then
         local avg_time load_s extract_s extra
         avg_time=$(grep -oP 'avg_time_s=\K[0-9.e+-]+' "$log_file" | tail -1 || echo "N/A")
         load_s=$(grep -oP 'load_s=\K[0-9.e+-]+' "$log_file" | head -1 || echo "N/A")
@@ -126,11 +149,23 @@ run_algo() {
     fi
 }
 
-for graph in "${GRAPHS[@]}"; do
-    graph_path="${BIN_DIR}/${graph}"
+run_dataset_group() {
+    local base_dir="$1" graph_type="$2" needs_sudo="$3" online_bin_name="$4" online_names_name="$5"
+    shift 5
+    local graphs=("$@")
+    local -n ONLINE_BIN="$online_bin_name"
+    local -n ONLINE_NAMES="$online_names_name"
+
+for graph in "${graphs[@]}"; do
+    graph_path="${base_dir}/${graph}"
     graph_name="${graph%.bin}"
 
-    if [[ ! -f "$graph_path" ]]; then
+    if [[ "$needs_sudo" == "true" ]]; then
+        if ! sudo test -f "$graph_path"; then
+            echo "[SKIP] $graph_path not found"
+            continue
+        fi
+    elif [[ ! -f "$graph_path" ]]; then
         echo "[SKIP] $graph_path not found"
         continue
     fi
@@ -139,11 +174,16 @@ for graph in "${GRAPHS[@]}"; do
     echo "Graph: $graph_name"
     echo "=========================================="
 
-    ts_info=$("$TS_RANGE_BIN" "$graph_path")
+    if [[ "$needs_sudo" == "true" ]]; then
+        ts_info=$(sudo "$TS_RANGE_BIN" "$graph_path")
+    else
+        ts_info=$("$TS_RANGE_BIN" "$graph_path")
+    fi
     read -r n_vert n_edges min_ts max_ts <<< "$ts_info"
     ts_span=$((max_ts - min_ts))
 
     echo "  n=$n_vert  edges=$n_edges  ts_range=[$min_ts, $max_ts]  span=$ts_span"
+    echo "  graph_type=$graph_type  input=$graph_path"
     echo ""
 
     for window in "${WINDOWS[@]}"; do
@@ -160,20 +200,26 @@ for graph in "${GRAPHS[@]}"; do
 
         echo "  --- Window [$lo_pct%, $hi_pct%] => ts=[$ts_start, $ts_end] ---"
 
-        # Run temporal (on-the-fly) versions
-        for i in "${!TEMPORAL_BIN[@]}"; do
-            run_algo "${BUILD_DIR}/${TEMPORAL_BIN[$i]}" "${TEMPORAL_NAMES[$i]}" "temporal" \
-                "$graph_name" "$window_label" "$ts_start" "$ts_end" "$n_vert" "$n_edges"
+        # Run online versions
+        for i in "${!ONLINE_BIN[@]}"; do
+            run_algo "${BUILD_DIR}/${ONLINE_BIN[$i]}" "${ONLINE_NAMES[$i]}" "temporal" \
+                "$graph_name" "$window_label" "$ts_start" "$ts_end" "$n_vert" "$n_edges" \
+                "$graph_path" "$graph_type" "bin" "$needs_sudo"
         done
 
         # Run static (pre-extracted) versions
         for i in "${!STATIC_BIN[@]}"; do
             run_algo "${BUILD_DIR}/${STATIC_BIN[$i]}" "${STATIC_NAMES[$i]}" "static" \
-                "$graph_name" "$window_label" "$ts_start" "$ts_end" "$n_vert" "$n_edges"
+                "$graph_name" "$window_label" "$ts_start" "$ts_end" "$n_vert" "$n_edges" \
+                "$graph_path" "$graph_type" "bin" "$needs_sudo"
         done
 
         echo ""
     done
 done
+}
+
+# run_dataset_group "$TIMESTAMP_BIN_DIR" "timestamp" "false" TIMESTAMP_ONLINE_BIN TIMESTAMP_ONLINE_NAMES "${TIMESTAMP_GRAPHS[@]}"
+ run_dataset_group "$INTERVAL_BIN_DIR" "interval" "true" INTERVAL_ONLINE_BIN INTERVAL_ONLINE_NAMES "${INTERVAL_GRAPHS[@]}"
 
 echo "=== Done. Results in $CSV_FILE ==="

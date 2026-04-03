@@ -1,11 +1,11 @@
 #include <climits>
-#include <queue>
 
 #include "algorithms/bench_common.h"
 
 struct SSSPResult {
   parlay::sequence<int> dist;
   size_t reachable;
+  int iterations;
 };
 
 SSSPResult TemporalSSSP(uintV source, const TGraph& G,
@@ -16,32 +16,40 @@ SSSPResult TemporalSSSP(uintV source, const TGraph& G,
   auto dist = parlay::tabulate<int>(
       n, [&](size_t i) { return (i == source) ? 0 : INF; });
 
-  // Dijkstra with priority queue.
-  using PQEntry = std::pair<int, uintV>;  // (distance, vertex)
-  std::priority_queue<PQEntry, std::vector<PQEntry>, std::greater<PQEntry>> pq;
-  pq.push({0, source});
+  // Frontier-based Bellman-Ford.
+  VertexSet frontier(1, source);
 
-  while (!pq.empty()) {
-    auto [d, u] = pq.top();
-    pq.pop();
-    if (d > dist[u]) continue;
+  int iter = 0;
+  while (!frontier.empty() && iter < (int)n - 1) {
+    // vertex_map: for each frontier vertex, collect its temporal edges.
+    auto edge_sets = G.vertex_map(frontier, [&](uintV u) {
+      return G.get_edges(u, preds);
+    });
+    auto all_edges = parlay::flatten(edge_sets);
 
-    auto edges = G.get_edges(u, preds);
-    for (const auto& e : edges) {
-      int new_dist = dist[u] + e.w;
-      if (new_dist < dist[e.v]) {
-        dist[e.v] = new_dist;
-        pq.push({new_dist, e.v});
+    // edge_map: relax each edge, return destination if improved.
+    auto candidates = G.edge_map(all_edges, [&](const TEdge& e) -> uintV {
+      int new_dist = dist[e.u] + e.w;
+      if (write_min(&dist[e.v], new_dist)) {
+        return e.v;
       }
-    }
+      return kNoVertex;
+    });
+
+    // Filter and deduplicate next frontier.
+    auto next = parlay::filter(candidates,
+                               [](uintV v) { return v != kNoVertex; });
+    frontier = parlay::remove_duplicates(next);
+    iter++;
   }
 
-  size_t reachable = 0;
-  for (uintV i = 0; i < n; i++) {
-    if (dist[i] < INF) reachable++;
-  }
+  VertexSet all = AllVertices(n);
+  auto reachable_flags = G.vertex_map(all, [&](uintV i) -> size_t {
+    return dist[i] < INF ? 1 : 0;
+  });
+  size_t reachable = parlay::reduce(reachable_flags, parlay::addm<size_t>());
 
-  return {std::move(dist), reachable};
+  return {std::move(dist), reachable, iter};
 }
 
 int main(int argc, char** argv) {
@@ -64,6 +72,7 @@ int main(int argc, char** argv) {
 
   double total_time = 0.0;
   size_t last_reachable = 0;
+  int last_iters = 0;
   for (uint32_t r = 0; r < FLAGS_rounds; r++) {
     auto t0 = Clock::now();
     auto result = TemporalSSSP(source, G, preds);
@@ -71,12 +80,15 @@ int main(int argc, char** argv) {
     double elapsed = SecondsSince(t0, t1);
     total_time += elapsed;
     last_reachable = result.reachable;
+    last_iters = result.iterations;
     std::cout << "[temporal_sssp] round=" << r
               << " reachable=" << result.reachable
+              << " iters=" << result.iterations
               << " time_s=" << elapsed << "\n";
   }
 
   std::cout << "[temporal_sssp] avg_time_s=" << (total_time / FLAGS_rounds)
-            << " reachable=" << last_reachable << "\n";
+            << " reachable=" << last_reachable
+            << " iters=" << last_iters << "\n";
   return 0;
 }
