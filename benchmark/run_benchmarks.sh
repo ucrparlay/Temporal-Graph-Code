@@ -4,6 +4,13 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# ---- Refresh sudo credentials (needed for interval graph data) ----
+sudo -v
+# Keep sudo alive in background for long-running benchmarks
+while true; do sudo -n true; sleep 50; done 2>/dev/null &
+SUDO_KEEPALIVE_PID=$!
+trap 'kill $SUDO_KEEPALIVE_PID 2>/dev/null' EXIT
+
 # ---- Build all targets ----
 echo "=== Building all targets ==="
 mkdir -p "$PROJECT_DIR/build"
@@ -12,7 +19,7 @@ cmake .. -DCMAKE_BUILD_TYPE=Release
 cmake --build . -j"$(nproc)" --target \
     ts_range \
     temporal_bfs temporal_pagerank temporal_sssp temporal_cc bench_temporal_kcore \
-    interval_bfs interval_pagerank interval_sssp interval_cc interval_kcore \
+    interval_bfs interval_pagerank interval_sssp interval_kcore \
     static_bfs static_pagerank static_sssp static_cc static_kcore
 echo "=== Build complete ==="
 echo ""
@@ -45,12 +52,12 @@ TIMESTAMP_ONLINE_BIN=(temporal_bfs temporal_pagerank temporal_sssp temporal_cc b
 TIMESTAMP_ONLINE_NAMES=(bfs pagerank sssp cc kcore)
 
 # Interval online algorithms
-INTERVAL_ONLINE_BIN=(interval_bfs interval_pagerank interval_sssp interval_cc interval_kcore)
-INTERVAL_ONLINE_NAMES=(bfs pagerank sssp cc kcore)
+INTERVAL_ONLINE_BIN=(interval_bfs interval_sssp interval_kcore)
+INTERVAL_ONLINE_NAMES=(bfs sssp kcore)
 
 # Static baseline algorithms (pre-extract then run)
-STATIC_BIN=(static_bfs static_pagerank static_sssp static_cc static_kcore)
-STATIC_NAMES=(bfs pagerank sssp cc kcore)
+STATIC_BIN=()
+STATIC_NAMES=()
 
 # Time window percentiles: each entry is "lo_pct,hi_pct" (of the [min_ts, max_ts] range)
 WINDOWS=(
