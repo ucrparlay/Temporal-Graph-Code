@@ -19,7 +19,7 @@ cmake .. -DCMAKE_BUILD_TYPE=Release
 cmake --build . -j"$(nproc)" --target \
     ts_range \
     temporal_bfs temporal_pagerank temporal_sssp temporal_cc bench_temporal_kcore \
-    interval_bfs interval_pagerank interval_sssp interval_kcore \
+    interval_bfs interval_pagerank interval_sssp interval_cc interval_kcore \
     static_bfs static_pagerank static_sssp static_cc static_kcore
 echo "=== Build complete ==="
 echo ""
@@ -52,8 +52,8 @@ TIMESTAMP_ONLINE_BIN=(temporal_bfs temporal_pagerank temporal_sssp temporal_cc b
 TIMESTAMP_ONLINE_NAMES=(bfs pagerank sssp cc kcore)
 
 # Interval online algorithms
-INTERVAL_ONLINE_BIN=(interval_bfs interval_sssp interval_kcore)
-INTERVAL_ONLINE_NAMES=(bfs sssp kcore)
+INTERVAL_ONLINE_BIN=(interval_bfs interval_kcore interval_cc)
+INTERVAL_ONLINE_NAMES=(bfs kcore cc)
 
 # Static baseline algorithms (pre-extract then run)
 STATIC_BIN=()
