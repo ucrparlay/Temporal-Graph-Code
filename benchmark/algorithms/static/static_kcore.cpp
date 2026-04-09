@@ -86,6 +86,8 @@ int main(int argc, char** argv) {
                    "Consider using --bidirectional=true.\n";
     }
 
+    RunWarmup("[static_kcore]", [&]() { return StaticKCore(SG); });
+
     double total_time = 0.0;
     uintV last_largest = 0;
     for (uint32_t r = 0; r < FLAGS_rounds; r++) {
@@ -127,6 +129,8 @@ int main(int argc, char** argv) {
       std::cerr << "[static_kcore] Warning: KCore assumes symmetric graph. "
                    "Consider using --bidirectional=true.\n";
     }
+
+    RunWarmup("[static_kcore]", [&]() { return StaticKCore(SG); });
 
     double total_time = 0.0;
     uintV last_largest = 0;

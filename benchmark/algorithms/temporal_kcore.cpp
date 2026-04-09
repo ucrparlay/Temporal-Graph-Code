@@ -87,6 +87,8 @@ int main(int argc, char** argv) {
            "Consider using --bidirectional=true.\n";
   }
 
+  RunWarmup("[temporal_kcore]", [&]() { return TemporalKCore(G, preds); });
+
   double total_time = 0.0;
   uintV last_largest = 0;
   for (uint32_t r = 0; r < FLAGS_rounds; r++) {

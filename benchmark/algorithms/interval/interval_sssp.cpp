@@ -71,6 +71,8 @@ int main(int argc, char** argv) {
               << " rounds=" << FLAGS_rounds
               << " graph_type=timestamp\n";
 
+    RunWarmup("[temporal_sssp]", [&]() { return TemporalSSSP<TGraph, TEdge, Pred>(source, G, preds); });
+
     double total_time = 0.0;
     size_t last_reachable = 0;
     int last_iters = 0;
@@ -108,6 +110,8 @@ int main(int argc, char** argv) {
               << " ts_window=[" << FLAGS_ts_start << "," << FLAGS_ts_end << "]"
               << " rounds=" << FLAGS_rounds
               << " graph_type=interval\n";
+
+    RunWarmup("[temporal_sssp]", [&]() { return TemporalSSSP<IvGraph, IvEdge, IvPred>(source, G, preds); });
 
     double total_time = 0.0;
     size_t last_reachable = 0;

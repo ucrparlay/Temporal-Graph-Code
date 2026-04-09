@@ -75,6 +75,8 @@ int main(int argc, char** argv) {
              "Consider using --bidirectional=true.\n";
     }
 
+    RunWarmup("[temporal_cc]", [&]() { return TemporalCC<TGraph, TEdge, Pred>(G, preds); });
+
     double total_time = 0.0;
     size_t last_num_comp = 0;
     size_t last_largest = 0;
@@ -123,6 +125,8 @@ int main(int argc, char** argv) {
           << "[temporal_cc] Warning: CC requires undirected graph. "
              "Consider using --bidirectional=true.\n";
     }
+
+    RunWarmup("[temporal_cc]", [&]() { return TemporalCC<IvGraph, IvEdge, IvPred>(G, preds); });
 
     double total_time = 0.0;
     size_t last_num_comp = 0;

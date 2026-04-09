@@ -1,7 +1,0 @@
-[temporal_cc] Loading graph...
-[temporal_cc] n=30532588 m=359126304 load_s=34.6119
-[temporal_cc] ts_window=[0,4294967295] bidirectional=true rounds=3
-[temporal_cc] round=0 components=1 largest=30532588 iters=122 time_s=3046.24
-[temporal_cc] round=1 components=1 largest=30532588 iters=122 time_s=2881.28
-[temporal_cc] round=2 components=1 largest=30532588 iters=122 time_s=2854.68
-[temporal_cc] avg_time_s=2927.4 components=1 largest=30532588 iters=122

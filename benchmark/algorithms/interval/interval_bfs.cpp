@@ -96,42 +96,27 @@ int main(int argc, char** argv) {
               << " load_s=" << SecondsSince(t_load0, t_load1) << "\n";
 
     auto preds = MakeWindowPredicates(FLAGS_ts_start, FLAGS_ts_end);
-    uintV source = FLAGS_source;
+    auto sources = PickSources(G.num_vertices(), FLAGS_num_sources, FLAGS_source_seed);
 
-    std::cout << "[temporal_bfs] source=" << source
+    std::cout << "[temporal_bfs] num_sources=" << sources.size()
+              << " source_seed=" << FLAGS_source_seed
+              << " top_sources=" << FLAGS_top_sources
               << " ts_window=[" << FLAGS_ts_start << "," << FLAGS_ts_end << "]"
+              << " warmup=" << FLAGS_warmup_rounds
               << " rounds=" << FLAGS_rounds
               << " graph_type=timestamp"
               << " mode=" << (FLAGS_temporal_bfs_use_streaming_hybrid ? "stream_hybrid" : "flatten")
               << "\n";
 
-    double total_time = 0.0;
-    size_t last_reached = 0;
-    for (uint32_t r = 0; r < FLAGS_rounds; r++) {
-      auto t0 = Clock::now();
-
-      size_t reached = 0;
-      if (FLAGS_temporal_bfs_use_streaming_hybrid) {
-        reached = TemporalBFS_StreamingHybrid<TGraph, TEdge, Pred>(
-            source, G, preds, FLAGS_temporal_bfs_degree_threshold);
-      } else {
-        reached = TemporalBFS<TGraph, TEdge, Pred>(source, G, preds);
-      }
-
-      auto t1 = Clock::now();
-      double elapsed = SecondsSince(t0, t1);
-      total_time += elapsed;
-      last_reached = reached;
-
-      std::cout << "[temporal_bfs] round=" << r
-                << " reached=" << reached
-                << " time_s=" << elapsed
-                << "\n";
-    }
-
-    std::cout << "[temporal_bfs] avg_time_s=" << (total_time / FLAGS_rounds)
-              << " reached=" << last_reached
-              << "\n";
+    auto results = RunBfsAcrossSources(
+        "[temporal_bfs]", sources, [&](uintV src) -> size_t {
+          if (FLAGS_temporal_bfs_use_streaming_hybrid) {
+            return TemporalBFS_StreamingHybrid<TGraph, TEdge, Pred>(
+                src, G, preds, FLAGS_temporal_bfs_degree_threshold);
+          }
+          return TemporalBFS<TGraph, TEdge, Pred>(src, G, preds);
+        });
+    ReportTopKBfs("[temporal_bfs]", results, FLAGS_top_sources);
     return 0;
   }
 
@@ -144,42 +129,27 @@ int main(int argc, char** argv) {
               << " load_s=" << SecondsSince(t_load0, t_load1) << "\n";
 
     auto preds = MakeIntervalPredicates(FLAGS_ts_start, FLAGS_ts_end);
-    uintV source = FLAGS_source;
+    auto sources = PickSources(G.num_vertices(), FLAGS_num_sources, FLAGS_source_seed);
 
-    std::cout << "[temporal_bfs] source=" << source
+    std::cout << "[temporal_bfs] num_sources=" << sources.size()
+              << " source_seed=" << FLAGS_source_seed
+              << " top_sources=" << FLAGS_top_sources
               << " ts_window=[" << FLAGS_ts_start << "," << FLAGS_ts_end << "]"
+              << " warmup=" << FLAGS_warmup_rounds
               << " rounds=" << FLAGS_rounds
               << " graph_type=interval"
               << " mode=" << (FLAGS_temporal_bfs_use_streaming_hybrid ? "stream_hybrid" : "flatten")
               << "\n";
 
-    double total_time = 0.0;
-    size_t last_reached = 0;
-    for (uint32_t r = 0; r < FLAGS_rounds; r++) {
-      auto t0 = Clock::now();
-
-      size_t reached = 0;
-      if (FLAGS_temporal_bfs_use_streaming_hybrid) {
-        reached = TemporalBFS_StreamingHybrid<IvGraph, IvEdge, IvPred>(
-            source, G, preds, FLAGS_temporal_bfs_degree_threshold);
-      } else {
-        reached = TemporalBFS<IvGraph, IvEdge, IvPred>(source, G, preds);
-      }
-
-      auto t1 = Clock::now();
-      double elapsed = SecondsSince(t0, t1);
-      total_time += elapsed;
-      last_reached = reached;
-
-      std::cout << "[temporal_bfs] round=" << r
-                << " reached=" << reached
-                << " time_s=" << elapsed
-                << "\n";
-    }
-
-    std::cout << "[temporal_bfs] avg_time_s=" << (total_time / FLAGS_rounds)
-              << " reached=" << last_reached
-              << "\n";
+    auto results = RunBfsAcrossSources(
+        "[temporal_bfs]", sources, [&](uintV src) -> size_t {
+          if (FLAGS_temporal_bfs_use_streaming_hybrid) {
+            return TemporalBFS_StreamingHybrid<IvGraph, IvEdge, IvPred>(
+                src, G, preds, FLAGS_temporal_bfs_degree_threshold);
+          }
+          return TemporalBFS<IvGraph, IvEdge, IvPred>(src, G, preds);
+        });
+    ReportTopKBfs("[temporal_bfs]", results, FLAGS_top_sources);
     return 0;
   }
 

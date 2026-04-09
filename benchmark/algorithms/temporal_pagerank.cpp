@@ -92,6 +92,8 @@ int main(int argc, char** argv) {
             << " epsilon=" << FLAGS_epsilon
             << " rounds=" << FLAGS_rounds << "\n";
 
+  RunWarmup("[temporal_pagerank]", [&]() { return TemporalPageRank(G, preds); });
+
   double total_time = 0.0;
   int last_iters = 0;
   for (uint32_t r = 0; r < FLAGS_rounds; r++) {

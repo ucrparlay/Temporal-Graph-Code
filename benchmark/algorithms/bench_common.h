@@ -1,10 +1,14 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <iostream>
+#include <random>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "gflags/gflags.h"
@@ -25,8 +29,20 @@ DEFINE_uint32(ts_end, UINT32_MAX, "temporal window end timestamp");
 DEFINE_uint32(tmax_override, 0,
               "if >0, override inferred tmax=max_ts+1 when converting "
               "timestamp .bin to interval edges");
-DEFINE_uint32(source, 0, "source vertex (for BFS, SSSP)");
-DEFINE_uint32(rounds, 5, "number of benchmark rounds");
+DEFINE_uint32(source, 0, "source vertex (for BFS, SSSP); ignored when num_sources>1");
+DEFINE_uint32(rounds, 5, "number of timed benchmark rounds (after warmup)");
+DEFINE_uint32(warmup_rounds, 1,
+              "number of warmup rounds executed before timed rounds (not "
+              "counted in avg_time_s)");
+DEFINE_uint32(num_sources, 1,
+              "number of BFS source vertices to evaluate; sources are picked "
+              "deterministically from --source_seed so static/temporal/interval "
+              "binaries use the SAME source set when n is the same");
+DEFINE_uint32(top_sources, 0,
+              "if num_sources>1, average over the top-K sources ranked by "
+              "BFS reached count (most non-trivial runs); 0 = use all");
+DEFINE_uint32(source_seed, 42,
+              "RNG seed for deterministic multi-source selection");
 DEFINE_bool(bidirectional, true, "add reverse edges for undirected semantics");
 DEFINE_string(graph_type, "timestamp","temporal graph type: 'timestamp' or 'interval'");
 
@@ -267,4 +283,132 @@ inline uintV MaxDegreeVertex(const TGraph& G,
     if (degrees[u] > degrees[best]) best = u;
   }
   return best;
+}
+
+// --------------- Warmup helper (non-BFS algorithms) ---------------
+//
+// Runs FLAGS_warmup_rounds untimed iterations of `fn`, printing a warmup
+// line each iteration so logs can be inspected. The result returned by
+// `fn` is discarded. Use this immediately before the existing timed
+// `for (r=0; r<FLAGS_rounds; r++)` loop in each benchmark binary.
+
+template <class Fn>
+inline void RunWarmup(const std::string& tag, Fn&& fn) {
+  for (uint32_t w = 0; w < FLAGS_warmup_rounds; w++) {
+    auto t0 = Clock::now();
+    fn();
+    auto t1 = Clock::now();
+    std::cout << tag << " warmup=" << w
+              << " time_s=" << SecondsSince(t0, t1) << "\n";
+  }
+}
+
+// --------------- Multi-source picker (BFS) ---------------
+//
+// Returns a deterministic set of source vertex IDs given (n, num, seed).
+// Because all benchmark binaries (temporal/interval/static) load the same
+// underlying graph file and share the same num_vertices(), the same
+// (num, seed) yields the SAME source set across modes — so cross-mode
+// timing comparisons are apples-to-apples.
+//
+// When num<=1, falls back to {FLAGS_source} for backward compatibility.
+
+inline std::vector<uintV> PickSources(uintV n, uint32_t num, uint32_t seed) {
+  if (n == 0) return {};
+  if (num <= 1) {
+    uintV s = (FLAGS_source < n) ? (uintV)FLAGS_source : (uintV)0;
+    return {s};
+  }
+  std::vector<uintV> out;
+  out.reserve(num);
+  std::unordered_set<uintV> seen;
+  std::mt19937 rng(seed);
+  // Cap at n to avoid an infinite loop on tiny graphs.
+  uint32_t want = std::min<uint32_t>(num, (uint32_t)n);
+  while (out.size() < want) {
+    uintV v = (uintV)(rng() % n);
+    if (seen.insert(v).second) out.push_back(v);
+  }
+  return out;
+}
+
+// --------------- Multi-source BFS runner ---------------
+//
+// Per-source result: source vertex, last reached count, and the avg
+// time over FLAGS_rounds timed iterations (warmup excluded).
+
+struct BfsSourceResult {
+  uintV source;
+  size_t reached;
+  double avg_time_s;
+};
+
+// Runs BFS from each source. For each source it does:
+//   - FLAGS_warmup_rounds untimed warmup invocations
+//   - FLAGS_rounds timed invocations, accumulating avg_time_s
+// `bfs_fn(src)` must execute one BFS and return its reached vertex count.
+template <class BfsFn>
+inline std::vector<BfsSourceResult> RunBfsAcrossSources(
+    const std::string& tag, const std::vector<uintV>& sources, BfsFn&& bfs_fn) {
+  std::vector<BfsSourceResult> results;
+  results.reserve(sources.size());
+
+  for (uintV src : sources) {
+    // Warmup
+    for (uint32_t w = 0; w < FLAGS_warmup_rounds; w++) {
+      auto t0 = Clock::now();
+      (void)bfs_fn(src);
+      auto t1 = Clock::now();
+      std::cout << tag << " source=" << src << " warmup=" << w
+                << " time_s=" << SecondsSince(t0, t1) << "\n";
+    }
+    // Timed rounds
+    double total_time = 0.0;
+    size_t last_reached = 0;
+    for (uint32_t r = 0; r < FLAGS_rounds; r++) {
+      auto t0 = Clock::now();
+      size_t reached = bfs_fn(src);
+      auto t1 = Clock::now();
+      double elapsed = SecondsSince(t0, t1);
+      total_time += elapsed;
+      last_reached = reached;
+      std::cout << tag << " source=" << src << " round=" << r
+                << " reached=" << reached << " time_s=" << elapsed << "\n";
+    }
+    double avg = (FLAGS_rounds > 0) ? (total_time / FLAGS_rounds) : 0.0;
+    std::cout << tag << " source=" << src
+              << " source_avg_time_s=" << avg
+              << " reached=" << last_reached << "\n";
+    results.push_back({src, last_reached, avg});
+  }
+  return results;
+}
+
+// Picks the top-K sources (largest reached count = most non-trivial BFS
+// runs), averages their avg_time_s, and prints the final aggregated
+// `avg_time_s=...` line that the run_benchmarks.sh CSV parser greps for.
+inline void ReportTopKBfs(const std::string& tag,
+                          std::vector<BfsSourceResult>& results,
+                          uint32_t top_k_flag) {
+  if (results.empty()) {
+    std::cout << tag << " avg_time_s=0 reached=0 top_k=0 of 0\n";
+    return;
+  }
+  size_t k = (top_k_flag > 0)
+                 ? std::min<size_t>(top_k_flag, results.size())
+                 : results.size();
+  // Sort descending by reached so the K largest reach counts come first.
+  std::partial_sort(results.begin(), results.begin() + k, results.end(),
+                    [](const BfsSourceResult& a, const BfsSourceResult& b) {
+                      return a.reached > b.reached;
+                    });
+  double sum_time = 0.0;
+  size_t sum_reached = 0;
+  for (size_t i = 0; i < k; i++) {
+    sum_time += results[i].avg_time_s;
+    sum_reached += results[i].reached;
+  }
+  std::cout << tag << " avg_time_s=" << (sum_time / k)
+            << " reached=" << (sum_reached / k)
+            << " top_k=" << k << " of " << results.size() << "\n";
 }

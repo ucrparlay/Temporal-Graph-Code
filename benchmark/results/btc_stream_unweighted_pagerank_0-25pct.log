@@ -1,8 +1,0 @@
-[temporal_pagerank] Loading graph...
-[temporal_pagerank] n=30532588 m=359126304 load_s=5.97318
-[temporal_pagerank] ts_window=[1231006505,1281434274] max_iters=20 damping=0.85 epsilon=1e-06 rounds=3
-[temporal_pagerank] round=0 iters=20 time_s=17.3848
-[temporal_pagerank] round=1 iters=20 time_s=13.8181
-[temporal_pagerank] round=2 iters=20 time_s=13.3416
-[temporal_pagerank] top-5: v0=0.000536755 v31999=2.99198e-05 v27455=2.56846e-05 v42972=1.09175e-05 v21122=1.00005e-05
-[temporal_pagerank] avg_time_s=14.8482 converged_iters=20

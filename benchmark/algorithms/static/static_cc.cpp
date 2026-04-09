@@ -72,6 +72,8 @@ int main(int argc, char** argv) {
                    "Consider using --bidirectional=true.\n";
     }
 
+    RunWarmup("[static_cc]", [&]() { return StaticCC(SG); });
+
     double total_time = 0.0;
     size_t last_num_comp = 0;
     size_t last_largest = 0;
@@ -121,6 +123,8 @@ int main(int argc, char** argv) {
       std::cerr << "[static_cc] Warning: CC requires undirected graph. "
                    "Consider using --bidirectional=true.\n";
     }
+
+    RunWarmup("[static_cc]", [&]() { return StaticCC(SG); });
 
     double total_time = 0.0;
     size_t last_num_comp = 0;

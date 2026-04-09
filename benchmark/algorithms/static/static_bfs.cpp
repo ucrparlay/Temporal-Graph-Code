@@ -111,40 +111,25 @@ int main(int argc, char** argv) {
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
     StaticGraph SG = std::move(eg);
 
-    uintV source = FLAGS_source;
-    std::cout << "[static_bfs] source=" << source
+    // PickSources uses G.num_vertices() (not SG.num_vertices()) so the
+    // source set matches what temporal/interval BFS would pick on the
+    // same input file.
+    auto sources = PickSources(G.num_vertices(), FLAGS_num_sources, FLAGS_source_seed);
+    std::cout << "[static_bfs] num_sources=" << sources.size()
+              << " source_seed=" << FLAGS_source_seed
+              << " top_sources=" << FLAGS_top_sources
               << " ts_window=[" << FLAGS_ts_start << "," << FLAGS_ts_end << "]"
+              << " warmup=" << FLAGS_warmup_rounds
               << " rounds=" << FLAGS_rounds
               << " graph_type=timestamp\n";
 
-    double total_time = 0.0;
-    size_t last_reached = 0;
-
-    for (uint32_t r = 0; r < FLAGS_rounds; r++) {
-      auto t0 = Clock::now();
-
-      size_t reached = 0;
-      if (FLAGS_run_static_serial_once) {
-        reached = StaticBFS_Serial(source, SG);
-      } else {
-        reached = StaticBFS(source, SG);
-      }
-
-      auto t1 = Clock::now();
-      double elapsed = SecondsSince(t0, t1);
-      total_time += elapsed;
-      last_reached = reached;
-
-      std::cout << "[static_bfs] round=" << r
-                << " reached=" << reached
-                << " time_s=" << elapsed
-                << " mode=" << (FLAGS_run_static_serial_once ? "serial" : "parallel")
-                << "\n";
-    }
-
-    std::cout << "[static_bfs] avg_time_s=" << (total_time / FLAGS_rounds)
-              << " reached=" << last_reached
-              << " extract_s=" << extract_time
+    auto results = RunBfsAcrossSources(
+        "[static_bfs]", sources, [&](uintV src) -> size_t {
+          if (FLAGS_run_static_serial_once) return StaticBFS_Serial(src, SG);
+          return StaticBFS(src, SG);
+        });
+    ReportTopKBfs("[static_bfs]", results, FLAGS_top_sources);
+    std::cout << "[static_bfs] extract_s=" << extract_time
               << " mode=" << (FLAGS_run_static_serial_once ? "serial" : "parallel")
               << "\n";
     return 0;
@@ -161,43 +146,23 @@ int main(int argc, char** argv) {
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
     StaticGraph SG = std::move(eg);
 
-    uintV source = FLAGS_source;
-    std::cout << "[static_bfs] source=" << source
+    auto sources = PickSources(G.num_vertices(), FLAGS_num_sources, FLAGS_source_seed);
+    std::cout << "[static_bfs] num_sources=" << sources.size()
+              << " source_seed=" << FLAGS_source_seed
+              << " top_sources=" << FLAGS_top_sources
               << " ts_window=[" << FLAGS_ts_start << "," << FLAGS_ts_end << "]"
+              << " warmup=" << FLAGS_warmup_rounds
               << " rounds=" << FLAGS_rounds
               << " graph_type=interval\n";
 
-    double total_time = 0.0;
-    size_t last_reached = 0;
-
-    for (uint32_t r = 0; r < FLAGS_rounds; r++) {
-      auto t0 = Clock::now();
-
-      size_t reached = 0;
-      if (FLAGS_run_static_serial_once) {
-        reached = StaticBFS_Serial(source, SG);
-      } else {
-        if (FLAGS_temporal_bfs_use_streaming) 
-          reached = StaticBFS_Streaming(source, SG);
-        else 
-        reached = StaticBFS(source, SG);
-      }
-
-      auto t1 = Clock::now();
-      double elapsed = SecondsSince(t0, t1);
-      total_time += elapsed;
-      last_reached = reached;
-
-      std::cout << "[static_bfs] round=" << r
-                << " reached=" << reached
-                << " time_s=" << elapsed
-                << " mode=" << (FLAGS_run_static_serial_once ? "serial" : "parallel")
-                << "\n";
-    }
-
-    std::cout << "[static_bfs] avg_time_s=" << (total_time / FLAGS_rounds)
-              << " reached=" << last_reached
-              << " extract_s=" << extract_time
+    auto results = RunBfsAcrossSources(
+        "[static_bfs]", sources, [&](uintV src) -> size_t {
+          if (FLAGS_run_static_serial_once) return StaticBFS_Serial(src, SG);
+          if (FLAGS_temporal_bfs_use_streaming) return StaticBFS_Streaming(src, SG);
+          return StaticBFS(src, SG);
+        });
+    ReportTopKBfs("[static_bfs]", results, FLAGS_top_sources);
+    std::cout << "[static_bfs] extract_s=" << extract_time
               << " mode=" << (FLAGS_run_static_serial_once ? "serial" : "parallel")
               << "\n";
     return 0;

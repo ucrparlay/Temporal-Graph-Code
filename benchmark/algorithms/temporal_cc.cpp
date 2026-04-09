@@ -70,6 +70,8 @@ int main(int argc, char** argv) {
            "Consider using --bidirectional=true.\n";
   }
 
+  RunWarmup("[temporal_cc]", [&]() { return TemporalCC(G, preds); });
+
   double total_time = 0.0;
   size_t last_num_comp = 0;
   size_t last_largest = 0;

@@ -71,6 +71,11 @@ WINDOWS=(
 )
 
 ROUNDS=${ROUNDS:-3}
+WARMUP=${WARMUP:-1}
+# BFS multi-source config (static & temporal pick the SAME sources from this seed)
+BFS_NUM_SOURCES=${BFS_NUM_SOURCES:-7}
+BFS_TOP_SOURCES=${BFS_TOP_SOURCES:-5}
+BFS_SOURCE_SEED=${BFS_SOURCE_SEED:-42}
 NUM_THREADS=${NUM_THREADS:-224}
 LOG_DIR=${LOG_DIR:-"$SCRIPT_DIR/results"}
 RUN_TAG=${RUN_TAG:-"$(date +%Y%m%d_%H%M%S)"}
@@ -86,7 +91,8 @@ export PARLAY_NUM_THREADS=$NUM_THREADS
 echo "graph,algorithm,mode,window_pct,ts_start,ts_end,avg_time_s,extract_s,load_s,num_vertices,num_edges,extra_info" > "$CSV_FILE"
 
 echo "=== Temporal Graph Algorithm Benchmarks ==="
-echo "threads=$NUM_THREADS  rounds=$ROUNDS"
+echo "threads=$NUM_THREADS  rounds=$ROUNDS  warmup=$WARMUP"
+echo "bfs: num_sources=$BFS_NUM_SOURCES top=$BFS_TOP_SOURCES seed=$BFS_SOURCE_SEED"
 echo "windows: ${WINDOWS[*]}"
 echo "log_dir=$LOG_DIR  csv=$CSV_FILE"
 echo ""
@@ -118,10 +124,21 @@ run_algo() {
         --ts_start="$ts_start"
         --ts_end="$ts_end"
         --rounds="$ROUNDS"
+        --warmup_rounds="$WARMUP"
         --bidirectional=true
     )
 
-    if [[ "$algo_name" == "bfs" || "$algo_name" == "sssp" ]]; then
+    if [[ "$algo_name" == "bfs" ]]; then
+        # BFS: pick BFS_NUM_SOURCES sources deterministically from BFS_SOURCE_SEED,
+        # average over the BFS_TOP_SOURCES with the largest reached count.
+        # The same (seed, num) yields the SAME sources for static / temporal /
+        # interval binaries (they all use G.num_vertices() before extraction).
+        args+=(
+            --num_sources="$BFS_NUM_SOURCES"
+            --top_sources="$BFS_TOP_SOURCES"
+            --source_seed="$BFS_SOURCE_SEED"
+        )
+    elif [[ "$algo_name" == "sssp" ]]; then
         args+=(--source=0)
     fi
     if [[ "$algo_name" == "pagerank" ]]; then

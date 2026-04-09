@@ -96,6 +96,8 @@ int main(int argc, char** argv) {
               << " rounds=" << FLAGS_rounds
               << " graph_type=timestamp\n";
 
+    RunWarmup("[temporal_pagerank]", [&]() { return TemporalPageRank<TGraph, TEdge, Pred>(G, preds); });
+
     double total_time = 0.0;
     int last_iters = 0;
     for (uint32_t r = 0; r < FLAGS_rounds; r++) {
@@ -145,6 +147,8 @@ int main(int argc, char** argv) {
               << " epsilon=" << FLAGS_epsilon
               << " rounds=" << FLAGS_rounds
               << " graph_type=interval\n";
+
+    RunWarmup("[temporal_pagerank]", [&]() { return TemporalPageRank<IvGraph, IvEdge, IvPred>(G, preds); });
 
     double total_time = 0.0;
     int last_iters = 0;
