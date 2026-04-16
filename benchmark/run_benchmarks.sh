@@ -31,7 +31,7 @@ TIMESTAMP_GRAPHS=(
     # ethereum.bin
     # ia-online-ads-criteo-attrs.bin
     ia-online-ads-criteo.bin
-    # soc-bitcoin.bin
+    soc-bitcoin.bin
 )
 
 INTERVAL_BIN_DIR=/data/xding9001/temporal/binary/interval_graphs
@@ -40,24 +40,26 @@ INTERVAL_GRAPHS=(
     # antarctica.bin
     # australia-oceania.bin
     # central-america.bin
-    north-america.bin
+    # north-america.bin
     # south-america.bin
-    # wikipedia.bin
+    wikipedia.bin
 )
 
 BUILD_DIR="$PROJECT_DIR/build/benchmark"
 
 # Timestamp online algorithms
-TIMESTAMP_ONLINE_BIN=(temporal_bfs temporal_pagerank temporal_sssp temporal_cc bench_temporal_kcore)
-TIMESTAMP_ONLINE_NAMES=(bfs pagerank sssp cc kcore)
+TIMESTAMP_ONLINE_BIN=(temporal_bfs bench_temporal_kcore)
+TIMESTAMP_ONLINE_NAMES=(bfs kcore)
+# Commented out: temporal_pagerank temporal_sssp temporal_cc
 
 # Interval online algorithms
-INTERVAL_ONLINE_BIN=(interval_bfs interval_kcore interval_cc)
-INTERVAL_ONLINE_NAMES=(bfs kcore cc)
+INTERVAL_ONLINE_BIN=(interval_bfs interval_kcore)
+INTERVAL_ONLINE_NAMES=(bfs kcore)
+# Commented out: interval_cc
 
 # Static baseline algorithms (pre-extract then run)
-STATIC_BIN=()
-STATIC_NAMES=()
+STATIC_BIN=(static_bfs static_kcore)
+STATIC_NAMES=(bfs kcore)
 
 # Time window percentiles: each entry is "lo_pct,hi_pct" (of the [min_ts, max_ts] range)
 WINDOWS=(
@@ -67,7 +69,7 @@ WINDOWS=(
     "75,100"    # fourth quarter
     "0,50"      # first half
     "50,100"    # second half
-    # "0,100"     # full range
+    "0,100"     # full range
 )
 
 ROUNDS=${ROUNDS:-3}
@@ -243,7 +245,7 @@ for graph in "${graphs[@]}"; do
 done
 }
 
-# run_dataset_group "$TIMESTAMP_BIN_DIR" "timestamp" "false" TIMESTAMP_ONLINE_BIN TIMESTAMP_ONLINE_NAMES "${TIMESTAMP_GRAPHS[@]}"
- run_dataset_group "$INTERVAL_BIN_DIR" "interval" "true" INTERVAL_ONLINE_BIN INTERVAL_ONLINE_NAMES "${INTERVAL_GRAPHS[@]}"
+run_dataset_group "$TIMESTAMP_BIN_DIR" "timestamp" "false" TIMESTAMP_ONLINE_BIN TIMESTAMP_ONLINE_NAMES "${TIMESTAMP_GRAPHS[@]}"
+run_dataset_group "$INTERVAL_BIN_DIR" "interval" "true" INTERVAL_ONLINE_BIN INTERVAL_ONLINE_NAMES "${INTERVAL_GRAPHS[@]}"
 
 echo "=== Done. Results in $CSV_FILE ==="
