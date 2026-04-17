@@ -18,9 +18,9 @@ cd "$PROJECT_DIR/build"
 cmake .. -DCMAKE_BUILD_TYPE=Release
 cmake --build . -j"$(nproc)" --target \
     ts_range \
-    temporal_bfs temporal_pagerank temporal_sssp temporal_cc bench_temporal_kcore \
+    temporal_bfs temporal_pagerank temporal_sssp temporal_cc bench_temporal_kcore bench_temporal_kcore_hb \
     interval_bfs interval_pagerank interval_sssp interval_cc interval_kcore \
-    static_bfs static_pagerank static_sssp static_cc static_kcore
+    static_bfs static_pagerank static_sssp static_cc static_kcore static_kcore_hb
 echo "=== Build complete ==="
 echo ""
 
@@ -45,21 +45,31 @@ INTERVAL_GRAPHS=(
     wikipedia.bin
 )
 
+# Timestamp graphs converted to interval format (stored alongside timestamp graphs)
+CONVERTED_INTERVAL_BIN_DIR=/data/yliu908/graph/temporal
+CONVERTED_INTERVAL_GRAPHS=(
+    ia-online-ads-criteo.bin
+    soc-bitcoin.bin
+)
+
 BUILD_DIR="$PROJECT_DIR/build/benchmark"
 
 # Timestamp online algorithms
-TIMESTAMP_ONLINE_BIN=(temporal_bfs bench_temporal_kcore)
-TIMESTAMP_ONLINE_NAMES=(bfs kcore)
+TIMESTAMP_ONLINE_BIN=(temporal_bfs bench_temporal_kcore_hb)
+TIMESTAMP_ONLINE_NAMES=(bfs kcore_hb)
 # Commented out: temporal_pagerank temporal_sssp temporal_cc
+# Commented out (filter-based): bench_temporal_kcore
 
 # Interval online algorithms
-INTERVAL_ONLINE_BIN=(interval_bfs interval_kcore)
-INTERVAL_ONLINE_NAMES=(bfs kcore)
+INTERVAL_ONLINE_BIN=(interval_bfs bench_temporal_kcore_hb)
+INTERVAL_ONLINE_NAMES=(bfs kcore_hb)
 # Commented out: interval_cc
+# Commented out (filter-based): interval_kcore
 
 # Static baseline algorithms (pre-extract then run)
-STATIC_BIN=(static_bfs static_kcore)
-STATIC_NAMES=(bfs kcore)
+STATIC_BIN=(static_bfs static_kcore_hb)
+STATIC_NAMES=(bfs kcore_hb)
+# Commented out (filter-based): static_kcore
 
 # Time window percentiles: each entry is "lo_pct,hi_pct" (of the [min_ts, max_ts] range)
 WINDOWS=(
@@ -246,6 +256,7 @@ done
 }
 
 run_dataset_group "$TIMESTAMP_BIN_DIR" "timestamp" "false" TIMESTAMP_ONLINE_BIN TIMESTAMP_ONLINE_NAMES "${TIMESTAMP_GRAPHS[@]}"
-run_dataset_group "$INTERVAL_BIN_DIR" "interval" "true" INTERVAL_ONLINE_BIN INTERVAL_ONLINE_NAMES "${INTERVAL_GRAPHS[@]}"
+run_dataset_group "$INTERVAL_BIN_DIR" "interval" "false" INTERVAL_ONLINE_BIN INTERVAL_ONLINE_NAMES "${INTERVAL_GRAPHS[@]}"
+run_dataset_group "$CONVERTED_INTERVAL_BIN_DIR" "interval" "false" INTERVAL_ONLINE_BIN INTERVAL_ONLINE_NAMES "${CONVERTED_INTERVAL_GRAPHS[@]}"
 
 echo "=== Done. Results in $CSV_FILE ==="

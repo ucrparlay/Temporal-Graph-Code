@@ -22,6 +22,9 @@ target_link_libraries(temporal_cc gflags::gflags)
 add_executable(bench_temporal_kcore algorithms/temporal_kcore.cpp)
 target_link_libraries(bench_temporal_kcore gflags::gflags)
 
+add_executable(bench_temporal_kcore_hb algorithms/temporal_kcore_hb.cpp)
+target_link_libraries(bench_temporal_kcore_hb gflags::gflags)
+
 add_executable(ts_range algorithms/ts_range.cpp)
 
 # Static baseline algorithms (pre-extracted CSR, algorithm-only timing)
@@ -39,6 +42,9 @@ target_link_libraries(static_cc gflags::gflags)
 
 add_executable(static_kcore algorithms/static/static_kcore.cpp)
 target_link_libraries(static_kcore gflags::gflags)
+
+add_executable(static_kcore_hb algorithms/static/static_kcore_hb.cpp)
+target_link_libraries(static_kcore_hb gflags::gflags)
 
 
 add_executable(interval_bfs algorithms/interval/interval_bfs.cpp)
