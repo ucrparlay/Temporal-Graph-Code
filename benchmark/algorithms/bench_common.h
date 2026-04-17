@@ -134,7 +134,7 @@ inline IvGraph LoadIntervalGraph() {
     std::cerr << "Error: --input is required\n";
     std::exit(1);
   }
-
+  auto t0 = Clock::now();
   if (FLAGS_format == "iv_tsv") {
     std::ifstream in(FLAGS_input);
     if (!in) {
@@ -173,13 +173,15 @@ inline IvGraph LoadIntervalGraph() {
     auto [updates, n_raw] =
         IO::get_unweighted_graph_edges<uint32_t, uint32_t>(
             FLAGS_input, /*shuffle=*/false, /*max_edges_to_read=*/-1);
+
+      auto t1 = Clock::now();
+      std::cout<<SecondsSince(t0, t1)<<" seconds to read raw updates from " << FLAGS_input << "\n";
+
     if (updates.empty()) {
       std::cerr << "Error: dataset has 0 updates: " << FLAGS_input << "\n";
       std::exit(1);
     }
 
-    parlay::integer_sort_inplace(
-        updates, [&](auto const& t) { return (uint64_t)std::get<3>(t); });
     parlay::sort_inplace(updates, [](auto const& a, auto const& b) {
       uint32_t au = (uint32_t)std::get<0>(a), av = (uint32_t)std::get<1>(a);
       uint32_t bu = (uint32_t)std::get<0>(b), bv = (uint32_t)std::get<1>(b);
@@ -188,6 +190,8 @@ inline IvGraph LoadIntervalGraph() {
       if (av != bv) return av < bv;
       return at < bt;
     });
+    auto t2 = Clock::now();
+    std::cout<<SecondsSince(t1, t2)<<" seconds to sort updates by (u,v,t) for " << FLAGS_input << "\n";
 
     const uint32_t max_ts_raw = (uint32_t)std::get<3>(updates.back());
     const uint32_t inferred_tmax =
@@ -197,54 +201,65 @@ inline IvGraph LoadIntervalGraph() {
       std::exit(1);
     }
 
-    parlay::sequence<IvEdge> edges;
-    edges.reserve(updates.size() / 2 + 1);
-
-    auto push_interval = [&](uint32_t u, uint32_t v, uint32_t st,
-                             uint32_t ed) {
-      if (st > ed) return;
-      if (st >= inferred_tmax) return;
-      if (ed >= inferred_tmax) ed = inferred_tmax - 1;
-      edges.push_back({(uintV)u, (uintV)v, 1, {(uintT)st, (uintT)ed}});
+    auto make_interval = [&](uint32_t u, uint32_t v, uint32_t st, uint32_t ed)
+        -> IvEdge {
+      return {(uintV)u, (uintV)v, 1, {(uintT)st, (uintT)ed}};
     };
 
-    uint32_t cur_u = (uint32_t)std::get<0>(updates[0]);
-    uint32_t cur_v = (uint32_t)std::get<1>(updates[0]);
-    bool active = false;
-    uint32_t cur_st = 0;
+    // 
+    auto is_group_start = parlay::tabulate(updates.size(), [&](size_t i) -> bool {
+      if (i == 0) return true;
+      return std::get<0>(updates[i]) != std::get<0>(updates[i - 1]) ||
+            std::get<1>(updates[i]) != std::get<1>(updates[i - 1]);
+    });
 
-    auto flush_edge = [&]() {
-      if (active) {
-        push_interval(cur_u, cur_v, cur_st, inferred_tmax - 1u);
-        active = false;
-      }
-    };
+    auto group_starts = parlay::pack_index<size_t>(
+        parlay::tabulate(updates.size(), [&](size_t i) { return is_group_start[i]; }));
 
-    for (size_t i = 0; i < updates.size(); ++i) {
-      uint32_t u = (uint32_t)std::get<0>(updates[i]);
-      uint32_t v = (uint32_t)std::get<1>(updates[i]);
-      IO::UpdateInfo op = (IO::UpdateInfo)std::get<2>(updates[i]);
-      uint32_t ts = (uint32_t)std::get<3>(updates[i]);
+    auto edge_groups = parlay::tabulate(group_starts.size(), [&](size_t gi) {
+      size_t l = group_starts[gi];
+      size_t r = (gi + 1 < group_starts.size()) ? group_starts[gi + 1] : updates.size();
 
-      if (u != cur_u || v != cur_v) {
-        flush_edge();
-        cur_u = u;
-        cur_v = v;
-        active = false;
-      }
+      uint32_t u = (uint32_t)std::get<0>(updates[l]);
+      uint32_t v = (uint32_t)std::get<1>(updates[l]);
 
-      if (op == IO::UpdateInfo::INSERT) {
-        if (!active) {
-          active = true;
-          cur_st = ts;
+      parlay::sequence<IvEdge> local;
+      local.reserve((r - l) / 2 + 1);
+
+      auto push_interval_local = [&](uint32_t st, uint32_t ed) {
+        if (st > ed) return;
+        if (st >= inferred_tmax) return;
+        if (ed >= inferred_tmax) ed = inferred_tmax - 1;
+        local.push_back(make_interval(u, v, st, ed));
+      };
+
+      bool active = false;
+      uint32_t cur_st = 0;
+
+      for (size_t i = l; i < r; ++i) {
+        IO::UpdateInfo op = (IO::UpdateInfo)std::get<2>(updates[i]);
+        uint32_t ts = (uint32_t)std::get<3>(updates[i]);
+
+        if (op == IO::UpdateInfo::INSERT) {
+          if (!active) {
+            active = true;
+            cur_st = ts;
+          }
+        } else if (active) {
+          uint32_t ed = (ts == 0) ? 0u : (ts - 1u);
+          push_interval_local(cur_st, ed);
+          active = false;
         }
-      } else if (active) {
-        uint32_t ed = (ts == 0) ? 0u : (ts - 1u);
-        push_interval(cur_u, cur_v, cur_st, ed);
-        active = false;
       }
-    }
-    flush_edge();
+
+      if (active) {
+        push_interval_local(cur_st, inferred_tmax - 1u);
+      }
+
+      return local;
+    });
+
+    parlay::sequence<IvEdge> edges = parlay::flatten(edge_groups);
 
     if (FLAGS_bidirectional) {
       size_t orig = edges.size();
@@ -254,8 +269,12 @@ inline IvGraph LoadIntervalGraph() {
                            edges[i].temporal_info};
       });
     }
-
-    return IvGraph((uintV)n_raw, edges);
+    auto t3 = Clock::now();
+    std::cout<<SecondsSince(t2, t3)<<" seconds to convert sorted updates to intervals for " << FLAGS_input << "\n";
+    auto g=IvGraph((uintV)n_raw, edges);
+      auto t4 = Clock::now();
+      std::cout<<SecondsSince(t3, t4)<<" seconds to build IvGraph from intervals for " << FLAGS_input << "\n";
+    return g;
   } else {
     std::cerr << "Error: unknown interval --format=" << FLAGS_format
               << " (use 'iv_tsv' or 'bin')\n";

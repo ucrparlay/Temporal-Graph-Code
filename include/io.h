@@ -688,7 +688,7 @@ get_unweighted_graph_edges(const std::string& filename, bool shuffle,
                            int64_t max_edges_to_read) {
   IO::InputGraph graph(filename);
   uint64_t total_updates = graph.total_updates();
-  if (max_edges_to_read > 0 && max_edges_to_read < total_updates) {
+  if (max_edges_to_read > 0 && (uint64_t)max_edges_to_read < total_updates) {
     total_updates = max_edges_to_read;
   }
 
@@ -696,42 +696,81 @@ get_unweighted_graph_edges(const std::string& filename, bool shuffle,
       total_updates,
       [&](uint64_t i)
           -> std::tuple<node_type, node_type, UpdateInfo, timestamp_type> {
-        if (graph.get_row_src<node_type>(i) <
-            graph.get_row_dest<node_type>(i)) {
-          return {graph.get_row_src<node_type>(i),
-                  graph.get_row_dest<node_type>(i), graph.get_row_info(i),
-                  graph.get_row_timestamp_integral<timestamp_type>(i)};
+        node_type src = static_cast<node_type>(graph.get_row_src<node_type>(i));
+        node_type dst = static_cast<node_type>(graph.get_row_dest<node_type>(i));
+        UpdateInfo info = graph.get_row_info(i);
+        timestamp_type ts = static_cast<timestamp_type>(
+            graph.get_row_timestamp_integral<timestamp_type>(i));
+
+        if (src <= dst) {
+          return {src, dst, info, ts};
         } else {
-          return {graph.get_row_dest<node_type>(i),
-                  graph.get_row_src<node_type>(i), graph.get_row_info(i),
-                  graph.get_row_timestamp_integral<timestamp_type>(i)};
+          return {dst, src, info, ts};
         }
       });
 
-  edges = parlay::integer_sort(edges,
-                               [](auto const& t1) { return std::get<3>(t1); });
 
-  parlay::random_generator gen;
-  std::uniform_int_distribution<timestamp_type> dis(std::get<3>(edges[1]),
-                                                    std::get<3>(edges.back()));
+  parlay::integer_sort_inplace(
+      edges, [](auto const& t) { return std::get<3>(t); });
 
   auto pairs = parlay::delayed_map(
       edges,
-      [](std::tuple<node_type, node_type, UpdateInfo, timestamp_type>& edges) {
+      [](const std::tuple<node_type, node_type, UpdateInfo, timestamp_type>& e) {
         return std::make_pair(
-            std::make_pair(std::get<0>(edges), std::get<1>(edges)),
-            std::make_pair(std::get<3>(edges), std::get<2>(edges)));
+            std::make_pair(std::get<0>(e), std::get<1>(e)),
+            std::make_pair(std::get<3>(e), std::get<2>(e)));
       });
+
   auto groups = parlay::group_by_key(pairs);
+
+  if (!shuffle) {
+    auto output_2d = parlay::tabulate(groups.size(), [&](size_t i) {
+      auto& [key, sequence] = groups[i];
+      auto [src, dest] = key;
+
+      parlay::integer_sort_inplace(
+          sequence, [](auto const& a) { return std::get<0>(a); });
+
+      parlay::sequence<
+          std::tuple<node_type, node_type, UpdateInfo, timestamp_type>>
+          updates_for_edge;
+      updates_for_edge.reserve(sequence.size());
+
+      UpdateInfo last_operation = UpdateInfo::DELETE;
+      for (auto& [ts, op] : sequence) {
+        if (op != last_operation) {
+          updates_for_edge.emplace_back(src, dest, op, ts);
+          last_operation = op;
+        }
+      }
+      return updates_for_edge;
+    });
+
+    auto flat = parlay::flatten(output_2d);
+    parlay::integer_sort_inplace(
+        flat, [](auto const& t) { return std::get<3>(t); });
+    return {std::move(flat), graph.num_vertices()};
+  }
+
+  // shuffle=true:
+  parlay::random_generator gen;
+
+  std::uniform_int_distribution<timestamp_type> dis(std::get<3>(edges[1]),
+                                                    std::get<3>(edges.back()));
+
   auto output_2d = parlay::tabulate(groups.size(), [&](size_t i) {
     auto r = gen[i];
     auto& [key, sequence] = groups[i];
     auto [src, dest] = key;
-    parlay::integer_sort_inplace(sequence,
-                                 [](auto const& a) { return std::get<0>(a); });
+
+    parlay::integer_sort_inplace(
+        sequence, [](auto const& a) { return std::get<0>(a); });
+
     parlay::sequence<
         std::tuple<node_type, node_type, UpdateInfo, timestamp_type>>
         updates_for_edge;
+    updates_for_edge.reserve(sequence.size());
+
     UpdateInfo last_operation = UpdateInfo::DELETE;
     for (auto& [ts, op] : sequence) {
       if (op != last_operation) {
@@ -739,28 +778,30 @@ get_unweighted_graph_edges(const std::string& filename, bool shuffle,
         last_operation = op;
       }
     }
-    if (shuffle) {
-      for (auto& [s, d, op, ts] : updates_for_edge) {
-        ts = dis(r);
-      }
-      parlay::integer_sort_inplace(
-          updates_for_edge, [](auto const& a) { return std::get<3>(a); });
-      auto next_op = UpdateInfo::INSERT;
-      for (auto& [s, d, op, ts] : updates_for_edge) {
-        op = next_op;
-        if (op == UpdateInfo::INSERT) {
-          next_op = UpdateInfo::DELETE;
-        } else {
-          next_op = UpdateInfo::INSERT;
-        }
+
+    for (auto& [s, d, op, ts] : updates_for_edge) {
+      ts = dis(r);
+    }
+
+    parlay::integer_sort_inplace(
+        updates_for_edge, [](auto const& a) { return std::get<3>(a); });
+
+    auto next_op = UpdateInfo::INSERT;
+    for (auto& [s, d, op, ts] : updates_for_edge) {
+      op = next_op;
+      if (op == UpdateInfo::INSERT) {
+        next_op = UpdateInfo::DELETE;
+      } else {
+        next_op = UpdateInfo::INSERT;
       }
     }
     return updates_for_edge;
   });
 
-  edges = parlay::integer_sort(parlay::flatten(output_2d),
-                               [](auto const& t1) { return std::get<3>(t1); });
-  return {edges, graph.num_vertices()};
+  auto flat = parlay::flatten(output_2d);
+  parlay::integer_sort_inplace(
+      flat, [](auto const& t) { return std::get<3>(t); });
+  return {std::move(flat), graph.num_vertices()};
 }
 
 }  // namespace IO
