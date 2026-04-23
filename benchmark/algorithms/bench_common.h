@@ -62,7 +62,6 @@ using IvPred  = TemporalPredicate<TimeInterval, IvEdge>;
 // Sentinel for "no vertex" in edge_map results.
 constexpr uintV kNoVertex = UINT32_MAX;
 
-// --------------- Timer ---------------
 
 using Clock = std::chrono::steady_clock;
 
@@ -182,20 +181,25 @@ inline IvGraph LoadIntervalGraph() {
       std::exit(1);
     }
 
-    parlay::sort_inplace(updates, [](auto const& a, auto const& b) {
-      uint32_t au = (uint32_t)std::get<0>(a), av = (uint32_t)std::get<1>(a);
-      uint32_t bu = (uint32_t)std::get<0>(b), bv = (uint32_t)std::get<1>(b);
-      uint32_t at = (uint32_t)std::get<3>(a), bt = (uint32_t)std::get<3>(b);
-      if (au != bu) return au < bu;
-      if (av != bv) return av < bv;
-      return at < bt;
+
+    parlay::stable_integer_sort_inplace(updates, [&](auto const& x) -> uint64_t {
+      uint64_t t  = (uint32_t)std::get<3>(x);
+      uint64_t op = (uint32_t)std::get<2>(x);
+      return (t << 1) | op;   // secondary key: (t, op)
     });
+
+    parlay::stable_integer_sort_inplace(updates, [&](auto const& x) -> uint64_t {
+      uint64_t u = (uint32_t)std::get<0>(x);
+      uint64_t v = (uint32_t)std::get<1>(x);
+      return (u << 32) | v;   // primary key: (u, v)
+    });
+    
     auto t2 = Clock::now();
     std::cout<<SecondsSince(t1, t2)<<" seconds to sort updates by (u,v,t) for " << FLAGS_input << "\n";
 
-    const uint32_t max_ts_raw = (uint32_t)std::get<3>(updates.back());
+    const uint32_t max_ts_raw = (uint32_t)-1;
     const uint32_t inferred_tmax =
-        (FLAGS_tmax_override > 0) ? FLAGS_tmax_override : (max_ts_raw + 1u);
+        (FLAGS_tmax_override > 0) ? FLAGS_tmax_override : (max_ts_raw);
     if (inferred_tmax == 0) {
       std::cerr << "Error: inferred_tmax==0 for " << FLAGS_input << "\n";
       std::exit(1);
@@ -233,29 +237,33 @@ inline IvGraph LoadIntervalGraph() {
         local.push_back(make_interval(u, v, st, ed));
       };
 
-      bool active = false;
-      uint32_t cur_st = 0;
+      // Treat INSERT/DELETE as FIFO matching so intervals within each (u,v)
+      // are generated in nondecreasing start-time order.
+      std::deque<uint32_t> open;
+      // no reserve for deque
 
       for (size_t i = l; i < r; ++i) {
         IO::UpdateInfo op = (IO::UpdateInfo)std::get<2>(updates[i]);
         uint32_t ts = (uint32_t)std::get<3>(updates[i]);
 
         if (op == IO::UpdateInfo::INSERT) {
-          if (!active) {
-            active = true;
-            cur_st = ts;
+          open.push_back(ts);
+        } else {
+          if (!open.empty()) {
+            uint32_t st = open.front();
+            open.pop_front();
+
+            uint32_t ed = (ts == 0) ? 0u : (ts - 1u);
+            push_interval_local(st, ed);
           }
-        } else if (active) {
-          uint32_t ed = (ts == 0) ? 0u : (ts - 1u);
-          push_interval_local(cur_st, ed);
-          active = false;
         }
       }
 
-      if (active) {
-        push_interval_local(cur_st, inferred_tmax - 1u);
+      while (!open.empty()) {
+        uint32_t st = open.front();
+        open.pop_front();
+        push_interval_local(st, inferred_tmax - 1u);
       }
-
       return local;
     });
 

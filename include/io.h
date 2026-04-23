@@ -17,6 +17,12 @@
 #include <type_traits>
 #include <vector>
 
+using Clock = std::chrono::steady_clock;
+
+inline double secondsSince(Clock::time_point t0, Clock::time_point t1) {
+  return std::chrono::duration<double>(t1 - t0).count();
+}
+
 namespace IO {
 
 class empty {};
@@ -679,18 +685,25 @@ turn_signal_into_windowed(
   return parlay::integer_sort(parlay::flatten(output_2d),
                               [](auto const& t1) { return std::get<3>(t1); });
 }
-
+// Return the raw update stream directly after canonicalizing (src, dst).
+// No global sort, no group_by_key, no duplicate removal.
 template <typename node_type, typename timestamp_type>
 static std::pair<parlay::sequence<std::tuple<node_type, node_type, UpdateInfo,
                                              timestamp_type>>,
                  node_type>
 get_unweighted_graph_edges(const std::string& filename, bool shuffle,
                            int64_t max_edges_to_read) {
+  auto t0 = Clock::now();
   IO::InputGraph graph(filename);
+
   uint64_t total_updates = graph.total_updates();
   if (max_edges_to_read > 0 && (uint64_t)max_edges_to_read < total_updates) {
     total_updates = max_edges_to_read;
   }
+
+  auto t1 = Clock::now();
+  std::cout << " --- IO --- " << secondsSince(t0, t1)
+            << " second to read graph\n";
 
   auto edges = parlay::tabulate(
       total_updates,
@@ -709,6 +722,14 @@ get_unweighted_graph_edges(const std::string& filename, bool shuffle,
         }
       });
 
+  auto t2 = Clock::now();
+  std::cout << " --- IO --- " << secondsSince(t1, t2)
+            << " second to create edges\n";
+
+
+  if (!shuffle) {
+    return {std::move(edges), graph.num_vertices()};
+  }
 
   parlay::integer_sort_inplace(
       edges, [](auto const& t) { return std::get<3>(t); });
@@ -723,39 +744,13 @@ get_unweighted_graph_edges(const std::string& filename, bool shuffle,
 
   auto groups = parlay::group_by_key(pairs);
 
-  if (!shuffle) {
-    auto output_2d = parlay::tabulate(groups.size(), [&](size_t i) {
-      auto& [key, sequence] = groups[i];
-      auto [src, dest] = key;
-
-      parlay::integer_sort_inplace(
-          sequence, [](auto const& a) { return std::get<0>(a); });
-
-      parlay::sequence<
-          std::tuple<node_type, node_type, UpdateInfo, timestamp_type>>
-          updates_for_edge;
-      updates_for_edge.reserve(sequence.size());
-
-      UpdateInfo last_operation = UpdateInfo::DELETE;
-      for (auto& [ts, op] : sequence) {
-        if (op != last_operation) {
-          updates_for_edge.emplace_back(src, dest, op, ts);
-          last_operation = op;
-        }
-      }
-      return updates_for_edge;
-    });
-
-    auto flat = parlay::flatten(output_2d);
-    parlay::integer_sort_inplace(
-        flat, [](auto const& t) { return std::get<3>(t); });
-    return {std::move(flat), graph.num_vertices()};
-  }
-
-  // shuffle=true:
   parlay::random_generator gen;
 
-  std::uniform_int_distribution<timestamp_type> dis(std::get<3>(edges[1]),
+  if (edges.empty()) {
+    return {std::move(edges), graph.num_vertices()};
+  }
+
+  std::uniform_int_distribution<timestamp_type> dis(std::get<3>(edges.front()),
                                                     std::get<3>(edges.back()));
 
   auto output_2d = parlay::tabulate(groups.size(), [&](size_t i) {
@@ -789,11 +784,9 @@ get_unweighted_graph_edges(const std::string& filename, bool shuffle,
     auto next_op = UpdateInfo::INSERT;
     for (auto& [s, d, op, ts] : updates_for_edge) {
       op = next_op;
-      if (op == UpdateInfo::INSERT) {
-        next_op = UpdateInfo::DELETE;
-      } else {
-        next_op = UpdateInfo::INSERT;
-      }
+      next_op = (next_op == UpdateInfo::INSERT)
+                    ? UpdateInfo::DELETE
+                    : UpdateInfo::INSERT;
     }
     return updates_for_edge;
   });
@@ -801,7 +794,7 @@ get_unweighted_graph_edges(const std::string& filename, bool shuffle,
   auto flat = parlay::flatten(output_2d);
   parlay::integer_sort_inplace(
       flat, [](auto const& t) { return std::get<3>(t); });
+
   return {std::move(flat), graph.num_vertices()};
 }
-
 }  // namespace IO

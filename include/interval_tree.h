@@ -19,6 +19,7 @@
 
 #include "predicate.h"
 #include "temporal_edge.h"
+#include "io.h"
 
 #ifndef uintT
 using uintT = uint32_t;
@@ -42,17 +43,12 @@ using uintV = uint32_t;
 //   - Overlap(qs, qe, pred, visit)
 
 
-using Clock = std::chrono::steady_clock;
 
-inline double secondsSince(Clock::time_point t0, Clock::time_point t1) {
-  return std::chrono::duration<double>(t1 - t0).count();
-}
-
+static constexpr size_t kDefaultLeafCutoff = 256;
 template <typename Edge>
 class CenteredIntervalTree {
  private:
-  static constexpr size_t kDefaultLeafCutoff = 256;
-
+  
   // ----------------------------
   // Edge time access helpers
   // ----------------------------
@@ -153,7 +149,7 @@ class CenteredIntervalTree {
   }
 // BuildRec assumes `intervals` is already sorted by nondecreasing start time, 
 // and the stable partition preserves this order recursively, so `cross_seq` needs no extra start-time sort.
-  int BuildRec(const parlay::sequence<Edge>& intervals) {
+    int BuildRec(const parlay::sequence<Edge>& intervals) {
     const int id = static_cast<int>(nodes_.size());
     nodes_.push_back(Node{});
 
@@ -169,47 +165,39 @@ class CenteredIntervalTree {
 
     parlay::sequence<Edge> left_seq, right_seq, cross_seq;
 
+    
+        left_seq.reserve(intervals.size() / 2);
+    right_seq.reserve(intervals.size() / 2);
+    cross_seq.reserve(intervals.size());
 
-      auto cls = parlay::tabulate(intervals.size(), [&](size_t i) -> uint8_t {
-        const Edge& e = intervals[i];
-        if (EdgeEd(e) < nodes_[id].center) return 0;
-        if (EdgeSt(e) > nodes_[id].center) return 1;
-        return 2;
-      });
-
-      left_seq = parlay::pack(
-          intervals,
-          parlay::tabulate(intervals.size(),
-                          [&](size_t i) { return cls[i] == 0; }));
-
-      right_seq = parlay::pack(
-          intervals,
-          parlay::tabulate(intervals.size(),
-                          [&](size_t i) { return cls[i] == 1; }));
-
-      cross_seq = parlay::pack(
-          intervals,
-          parlay::tabulate(intervals.size(),
-                          [&](size_t i) { return cls[i] == 2; }));
+    for (const auto& e : intervals) {
+      if (EdgeEd(e) < nodes_[id].center) {
+        left_seq.push_back(e);
+      } else if (EdgeSt(e) > nodes_[id].center) {
+        right_seq.push_back(e);
+      } else {
+        cross_seq.push_back(e);
+      }
+    }
   
 
-   nodes_[id].start_off = start_edges_.size();
-nodes_[id].start_len = cross_seq.size();
-
+    
+    nodes_[id].start_off = start_edges_.size();
+    nodes_[id].start_len = cross_seq.size();
 
     start_edges_.append(cross_seq);
+    
+
+   // start_edges_.append(cross_seq);
 
     nodes_[id].end_off = end_edges_.size();
     nodes_[id].end_len = cross_seq.size();
     {
-      parlay::sequence<Edge> cross_by_end = cross_seq;  
-      parlay::sort_inplace(cross_by_end, [](const Edge& a, const Edge& b) {
-        const uintT ae = EdgeEd(a), be = EdgeEd(b);
-        if (ae != be) return ae > be;
-        const uintT as = EdgeSt(a), bs = EdgeSt(b);
-        return as > bs;
+
+      parlay::sort_inplace(cross_seq, [](const Edge& a, const Edge& b) {
+        return EdgeEd(a)>EdgeEd(b);
       });
-      end_edges_.append(cross_by_end);
+      end_edges_.append(cross_seq);
     }
 
     int left_id = left_seq.empty() ? -1 : BuildRec(left_seq);
@@ -219,7 +207,7 @@ nodes_[id].start_len = cross_seq.size();
     nodes_[id].right = right_id;
     return id;
   }
-
+  
   template <typename PredFn, typename VisitFn>
   void StabNode(int id, uintT t, PredFn&& pred, VisitFn&& visit) const {
     if (id < 0) return;
@@ -380,7 +368,6 @@ class IntervalTreeContainer {
 
   uintV num_vertices() const { return n_; }
   size_t num_edges() const { return m_; }
-  
 
   void init(const parlay::sequence<Edge>& edges) {
     // Sort by u to group outgoing edges.
@@ -388,50 +375,83 @@ class IntervalTreeContainer {
     parlay::sequence<Edge> all = edges;
     parlay::sort_inplace(all, [](const Edge& a, const Edge& b) {
       if (a.u != b.u) return a.u < b.u;
-      if (a.temporal_info.first != b.temporal_info.first)
         return a.temporal_info.first < b.temporal_info.first;
-      if (a.temporal_info.second != b.temporal_info.second)
-        return a.temporal_info.second < b.temporal_info.second;
-      return a.v < b.v;
     });
 
     m_ = all.size();
     auto t1=Clock::now();
+         std::cout<<" --- build IvGraph --- "<<secondsSince(t0, t1)<<" seconds to sort edges by (u,st,ed,v)\n";
 
     trees_ = parlay::sequence<CenteredIntervalTree<Edge>>(n_);
     adj_ = parlay::sequence<parlay::sequence<Edge>>(n_);
 
     // Build ranges per u (start[u] = first index for u; start[u+1] = end)
     parlay::sequence<size_t> start(n_ + 1);
-    size_t i = 0;
-    for (uintV u = 0; u < n_; u++) {
-      start[u] = i;
-      while (i < all.size() && all[i].u == u) i++;
-    }
+
+    parlay::parallel_for(0, n_, [&](size_t u) {
+      auto it = std::lower_bound(
+          all.begin(), all.end(), (uintV)u,
+          [&](const Edge& e, uintV x) { return e.u < x; });
+      start[u] = it - all.begin();
+    });
     start[n_] = all.size();
 
     auto t2=Clock::now();
+    std::cout<<" --- build IvGraph --- "<<secondsSince(t1, t2)<<" seconds to build start index\n";
 
-    parlay::parallel_for(0, (size_t)n_, [&](size_t uu) {
-      uintV u = (uintV)uu;
-      size_t l = start[u], r = start[u + 1];
-      if (l >= r) {
-        //adj_[u] = parlay::sequence<Edge>();
-        //trees_[u].Build(adj_[u]);
-        return;
+
+    constexpr size_t DEG_BLOCK = 8192<<1; 
+
+    std::vector<std::pair<size_t, size_t>> blocks;
+    blocks.reserve(n_);
+
+    for (size_t u = 0; u < (size_t)n_;) {
+      size_t deg_u = start[u + 1] - start[u];
+
+      if (deg_u >= DEG_BLOCK) {
+        blocks.emplace_back(u, u + 1);
+        ++u;
+        continue;
       }
 
-      // FIX: cut() returns slice, cannot assign to sequence directly.
-      parlay::sequence<Edge> local(r - l);
-      for (size_t j = 0; j < r - l; j++) local[j] = all[l + j];
+      size_t v = u;
+      size_t acc_deg = 0;
+      while (v < (size_t)n_ && acc_deg < DEG_BLOCK) {
+        acc_deg += start[v + 1] - start[v];
+        ++v;
+      }
 
-      adj_[u] = std::move(local);
-      trees_[u].Build(adj_[u]);
-    });
+      if (v == u) ++v;
+
+      blocks.emplace_back(u, v);
+      u = v;
+    }
+
+
+    parlay::parallel_for(0, blocks.size(), [&](size_t bi) {
+      auto [ub, ue] = blocks[bi];
+      for (size_t uu = ub; uu < ue; ++uu) {
+        uintV u = (uintV)uu;
+        size_t l = start[u], r = start[u + 1];
+        size_t deg = r - l;
+        if (deg == 0) continue;
+
+        adj_[u] = parlay::sequence<Edge>(deg);
+
+        if (deg >= DEG_BLOCK) {
+          parlay::parallel_for(0, deg, [&](size_t j) {
+            adj_[u][j] = all[l + j];
+          });
+        } else {
+          std::copy(all.begin() + l, all.begin() + r, adj_[u].begin());
+        }
+
+        trees_[u].Build(adj_[u]);
+      }
+    }, 1);
+    
     auto t3=Clock::now();
     
-     std::cout<<" --- build IvGraph --- "<<secondsSince(t0, t1)<<" seconds to sort edges by (u,st,ed,v)\n";
-     std::cout<<" --- build IvGraph --- "<<secondsSince(t1, t2)<<" seconds to build start index\n";
      std::cout<<" --- build IvGraph --- "<<secondsSince(t2, t3)<<" seconds to build trees and adj\n";
   }
 
