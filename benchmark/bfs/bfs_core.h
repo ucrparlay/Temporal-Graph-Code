@@ -35,54 +35,42 @@ auto BFS(uintV start, const Graph& G) {
   return frontiers;
 }
 
-// ------------------------------------------------------------
-// BFS core: all BFS variants share the same frontier build.
-// Differences only come from neighbor enumeration.
-// ------------------------------------------------------------
 template <typename NeighborEnum>
 size_t BFSCore(uintV source, uintV n, NeighborEnum enum_neighbors) {
   auto visited = parlay::tabulate<std::atomic<bool>>(
-      n, [source](long i) { return (i == (long)source) ? true : false; });
+      n, [source](long i) { return i == (long)source; });
 
   parlay::sequence<uintV> frontier(1, source);
   size_t visited_cnt = 1;
 
-  const size_t P = (size_t)parlay::num_workers();
+  constexpr size_t kBlockSize = 256;  
 
   while (!frontier.empty()) {
-    parlay::sequence<parlay::sequence<uintV>> local(P);
+    size_t num_blocks = (frontier.size() + kBlockSize - 1) / kBlockSize;
 
-    parlay::parallel_for(0, frontier.size(), [&](size_t i) {
-      uintV u = frontier[i];
-      size_t tid = (size_t)parlay::worker_id();
-      auto& buf = local[tid];
+    auto block_out = parlay::tabulate(num_blocks, [&](size_t b) {
+      size_t l = b * kBlockSize;
+      size_t r = std::min(frontier.size(), l + kBlockSize);
 
-      enum_neighbors(u, [&](uintV v) {
-        bool expected = false;
-        if (!visited[v].load(std::memory_order_relaxed) &&
-            visited[v].compare_exchange_strong(expected, true,
-                                               std::memory_order_relaxed)) {
-          buf.push_back(v);
-        }
-      });
+      parlay::sequence<uintV> out;
+
+      out.reserve((r - l) * 8);
+
+      for (size_t i = l; i < r; ++i) {
+        uintV u = frontier[i];
+
+        enum_neighbors(u, [&](uintV v) {
+          bool expected = false;
+          if (visited[v].compare_exchange_strong(
+                  expected, true, std::memory_order_relaxed)) {
+            out.push_back(v);
+          }
+        });
+      }
+      return out;
     });
 
-    size_t total = 0;
-    for (size_t t = 0; t < P; t++) total += local[t].size();
-
-    parlay::sequence<uintV> next =
-        parlay::sequence<uintV>::uninitialized(total);
-    parlay::sequence<size_t> offs(P + 1);
-    offs[0] = 0;
-    for (size_t t = 0; t < P; t++) offs[t + 1] = offs[t] + local[t].size();
-
-    parlay::parallel_for(0, P, [&](size_t t) {
-      size_t w = offs[t];
-      auto& buf = local[t];
-      for (size_t j = 0; j < buf.size(); j++) next[w + j] = buf[j];
-    });
-
-    frontier = std::move(next);
+    frontier = parlay::flatten(block_out);
     visited_cnt += frontier.size();
   }
 
