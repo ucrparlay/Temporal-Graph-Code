@@ -18,8 +18,7 @@ cd "$PROJECT_DIR/build"
 cmake .. -DCMAKE_BUILD_TYPE=Release
 cmake --build . -j"$(nproc)" --target \
     ts_range \
-    temporal_bfs temporal_pagerank temporal_sssp temporal_cc bench_temporal_kcore bench_temporal_kcore_hb \
-    interval_bfs interval_pagerank interval_sssp interval_cc interval_kcore \
+    temporal_bfs temporal_pagerank temporal_sssp temporal_cc temporal_kcore temporal_kcore_hb \
     static_bfs static_pagerank static_sssp static_cc static_kcore static_kcore_hb
 echo "=== Build complete ==="
 echo ""
@@ -27,9 +26,9 @@ echo ""
 # ---- Configuration ----
 TIMESTAMP_BIN_DIR=/data/yliu908/graph/temporal/timestamp_graphs
 TIMESTAMP_GRAPHS=(
-    # btc_stream_unweighted.bin
-    # ethereum.bin
-    # ia-online-ads-criteo-attrs.bin
+    btc_stream_unweighted.bin
+    ethereum.bin
+    ia-online-ads-criteo-attrs.bin
     ia-online-ads-criteo.bin
     soc-bitcoin.bin
 )
@@ -54,33 +53,23 @@ CONVERTED_INTERVAL_GRAPHS=(
 
 BUILD_DIR="$PROJECT_DIR/build/benchmark"
 
-# Timestamp online algorithms
-TIMESTAMP_ONLINE_BIN=(temporal_bfs bench_temporal_kcore_hb)
+# Online (temporal) algorithms -- handle both timestamp and interval via --graph_type
+TIMESTAMP_ONLINE_BIN=(temporal_bfs temporal_kcore_hb)
 TIMESTAMP_ONLINE_NAMES=(bfs kcore_hb)
 # Commented out: temporal_pagerank temporal_sssp temporal_cc
-# Commented out (filter-based): bench_temporal_kcore
 
-# Interval online algorithms
-INTERVAL_ONLINE_BIN=(interval_bfs bench_temporal_kcore_hb)
+INTERVAL_ONLINE_BIN=(temporal_bfs temporal_kcore_hb)
 INTERVAL_ONLINE_NAMES=(bfs kcore_hb)
-# Commented out: interval_cc
-# Commented out (filter-based): interval_kcore
+# Commented out: temporal_cc
+# Commented out (filter-based): temporal_kcore
 
 # Static baseline algorithms (pre-extract then run)
 STATIC_BIN=(static_bfs static_kcore_hb)
 STATIC_NAMES=(bfs kcore_hb)
 # Commented out (filter-based): static_kcore
 
-# Time window percentiles: each entry is "lo_pct,hi_pct" (of the [min_ts, max_ts] range)
-WINDOWS=(
-    "0,25"      # first quarter
-    "25,50"     # second quarter
-    "50,75"     # third quarter
-    "75,100"    # fourth quarter
-    "0,50"      # first half
-    "50,100"    # second half
-    "0,100"     # full range
-)
+# Single time-point queries at fixed percentiles of [min_ts, max_ts]
+WINDOWS=(10 20 30 40 50 60 70 80 90)
 
 ROUNDS=${ROUNDS:-3}
 WARMUP=${WARMUP:-1}
@@ -222,19 +211,18 @@ for graph in "${graphs[@]}"; do
     echo "  graph_type=$graph_type  input=$graph_path"
     echo ""
 
-    for window in "${WINDOWS[@]}"; do
-        IFS=',' read -r lo_pct hi_pct <<< "$window"
-        window_label="${lo_pct}-${hi_pct}pct"
+    for pct in "${WINDOWS[@]}"; do
+        window_label="${pct}pct"
 
         if [[ "$ts_span" -eq 0 ]]; then
-            ts_start=$min_ts
-            ts_end=$max_ts
+            ts_point=$min_ts
         else
-            ts_start=$(( min_ts + ts_span * lo_pct / 100 ))
-            ts_end=$(( min_ts + ts_span * hi_pct / 100 ))
+            ts_point=$(( min_ts + ts_span * pct / 100 ))
         fi
+        ts_start=$ts_point
+        ts_end=$ts_point
 
-        echo "  --- Window [$lo_pct%, $hi_pct%] => ts=[$ts_start, $ts_end] ---"
+        echo "  --- Point query [${pct}%] => ts=$ts_point ---"
 
         # Run online versions
         for i in "${!ONLINE_BIN[@]}"; do

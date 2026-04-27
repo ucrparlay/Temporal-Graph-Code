@@ -1,77 +1,8 @@
-#include <cmath>
-
-#include "algorithms/bench_common.h"
+#include "algorithms/algo/pagerank.h"
 
 DEFINE_uint32(max_iters, 20, "maximum PageRank iterations");
 DEFINE_double(damping, 0.85, "PageRank damping factor");
 DEFINE_double(epsilon, 1e-6, "convergence threshold (L1 norm)");
-
-struct PageRankResult {
-  parlay::sequence<double> ranks;
-  int iterations;
-};
-
-template <class GraphT, class EdgeT, class PredT>
-PageRankResult TemporalPageRank(const GraphT& G,
-                                const std::vector<PredT>& preds) {
-  uintV n = G.num_vertices();
-  double damping = FLAGS_damping;
-  double one_over_n = 1.0 / n;
-  double added_constant = (1.0 - damping) * one_over_n;
-
-  VertexSet all = AllVertices(n);
-
-  // Precompute temporal degree for each vertex within the predicate window.
-  auto degree = G.vertex_map(all, [&](uintV u) -> size_t {
-    return G.num_neighbors(u, preds);
-  });
-
-  auto p_curr = parlay::tabulate<double>(n, [&](size_t) { return one_over_n; });
-  auto p_next = parlay::sequence<double>(n, 0.0);
-
-  int iter = 0;
-  for (; iter < (int)FLAGS_max_iters; iter++) {
-    // Reset p_next via vertex_map.
-    G.vertex_map(all, [&](uintV i) {
-      p_next[i] = 0.0;
-      return 0;
-    });
-
-    // Spread phase: for each vertex, get temporal edges and distribute
-    // p_curr[u]/degree[u] to each neighbor.
-    G.vertex_map(all, [&](uintV u) {
-      if (degree[u] == 0) return 0;
-      double contrib = p_curr[u] / (double)degree[u];
-      auto edges = G.get_edges(u, preds);
-      G.edge_map(edges, [&](const EdgeT& e) {
-        write_add(&p_next[e.v], contrib);
-        return 0;
-      });
-      return 0;
-    });
-
-    // Apply damping factor via vertex_map.
-    G.vertex_map(all, [&](uintV i) {
-      p_next[i] = damping * p_next[i] + added_constant;
-      return 0;
-    });
-
-    // Check convergence via L1 norm.
-    auto diffs = G.vertex_map(all, [&](uintV i) -> double {
-      return std::abs(p_next[i] - p_curr[i]);
-    });
-    double l1_norm = parlay::reduce(diffs, parlay::addm<double>());
-
-    std::swap(p_curr, p_next);
-
-    if (l1_norm < FLAGS_epsilon) {
-      iter++;
-      break;
-    }
-  }
-
-  return {std::move(p_curr), iter};
-}
 
 int main(int argc, char** argv) {
   gflags::ParseCommandLineFlags(&argc, &argv, true);
@@ -96,7 +27,7 @@ int main(int argc, char** argv) {
               << " rounds=" << FLAGS_rounds
               << " graph_type=timestamp\n";
 
-    RunWarmup("[temporal_pagerank]", [&]() { return TemporalPageRank<TGraph, TEdge, Pred>(G, preds); });
+    RunWarmup("[temporal_pagerank]", [&]() { return TemporalPageRank<TGraph, TEdge, Pred>(G, preds, (int)FLAGS_max_iters, FLAGS_damping, FLAGS_epsilon); });
 
     double total_time = 0.0;
     int last_iters = 0;
@@ -148,7 +79,7 @@ int main(int argc, char** argv) {
               << " rounds=" << FLAGS_rounds
               << " graph_type=interval\n";
 
-    RunWarmup("[temporal_pagerank]", [&]() { return TemporalPageRank<IvGraph, IvEdge, IvPred>(G, preds); });
+    RunWarmup("[temporal_pagerank]", [&]() { return TemporalPageRank<IvGraph, IvEdge, IvPred>(G, preds, (int)FLAGS_max_iters, FLAGS_damping, FLAGS_epsilon); });
 
     double total_time = 0.0;
     int last_iters = 0;
