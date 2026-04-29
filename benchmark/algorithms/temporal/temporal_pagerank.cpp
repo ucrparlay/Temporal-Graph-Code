@@ -33,7 +33,8 @@ int main(int argc, char** argv) {
     int last_iters = 0;
     for (uint32_t r = 0; r < FLAGS_rounds; r++) {
       auto t0 = Clock::now();
-      auto result = TemporalPageRank<TGraph, TEdge, Pred>(G, preds);
+      auto result = TemporalPageRank<TGraph, TEdge, Pred>(
+    G, preds, (int)FLAGS_max_iters, FLAGS_damping, FLAGS_epsilon);
       auto t1 = Clock::now();
       double elapsed = SecondsSince(t0, t1);
       total_time += elapsed;
@@ -45,7 +46,7 @@ int main(int argc, char** argv) {
       if (r == FLAGS_rounds - 1) {
         uintV nv = G.num_vertices();
         auto indices = parlay::tabulate<uintV>(nv, [](size_t i) { return (uintV)i; });
-        parlay::sort_inplace(indices, [&](uintV a, uintV b) {
+        parlay::sort_inplace(indices, [&](uintV a, uintV b)->bool {
           return result.ranks[a] > result.ranks[b];
         });
         size_t top_k = std::min((size_t)5, (size_t)nv);
@@ -85,7 +86,8 @@ int main(int argc, char** argv) {
     int last_iters = 0;
     for (uint32_t r = 0; r < FLAGS_rounds; r++) {
       auto t0 = Clock::now();
-      auto result = TemporalPageRank<IvGraph, IvEdge, IvPred>(G, preds);
+      auto result = TemporalPageRank<IvGraph, IvEdge, IvPred>(
+    G, preds, (int)FLAGS_max_iters, FLAGS_damping, FLAGS_epsilon);
       auto t1 = Clock::now();
       double elapsed = SecondsSince(t0, t1);
       total_time += elapsed;
@@ -97,7 +99,7 @@ int main(int argc, char** argv) {
       if (r == FLAGS_rounds - 1) {
         uintV nv = G.num_vertices();
         auto indices = parlay::tabulate<uintV>(nv, [](size_t i) { return (uintV)i; });
-        parlay::sort_inplace(indices, [&](uintV a, uintV b) {
+        parlay::sort_inplace(indices, [&](uintV a, uintV b)->bool {
           return result.ranks[a] > result.ranks[b];
         });
         size_t top_k = std::min((size_t)5, (size_t)nv);

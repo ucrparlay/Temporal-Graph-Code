@@ -88,4 +88,4 @@ int main(int argc, char** argv) {
 }
 
 // Example:
-// ./interval_bfs --graph_type=interval --input=... --format=... --ts_start=... --ts_end=... --source=171 --rounds=3 --bidirectional=true
+// ./temporal_bfs --graph_type=interval --input=... --format=... --ts_start=... --ts_end=... --source=171 --rounds=3 --bidirectional=true
