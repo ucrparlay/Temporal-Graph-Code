@@ -288,6 +288,8 @@ for graph in "${graphs[@]}"; do
         else
             echo "  --- Window [$window_label] => ts=[$ts_start, $ts_end] ---"
         fi
+        ts_start=$ts_point
+        ts_end=$ts_point
 
         # Run online versions
         for i in "${!ONLINE_BIN[@]}"; do
