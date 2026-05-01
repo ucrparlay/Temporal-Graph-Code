@@ -18,9 +18,12 @@ cd "$PROJECT_DIR/build"
 cmake .. -DCMAKE_BUILD_TYPE=Release
 cmake --build . -j"$(nproc)" --target \
     ts_range \
-    temporal_bfs temporal_pagerank temporal_sssp temporal_cc bench_temporal_kcore bench_temporal_kcore_hb \
-    interval_bfs interval_pagerank interval_sssp interval_cc interval_kcore \
-    static_bfs static_pagerank static_sssp static_cc static_kcore static_kcore_hb
+    temporal_bfs bench_temporal_kcore_hb \
+    interval_bfs \
+    static_bfs static_kcore_hb
+    # temporal_pagerank temporal_cc \
+    # interval_pagerank interval_cc \
+    # static_pagerank static_cc
 echo "=== Build complete ==="
 echo ""
 
@@ -30,19 +33,19 @@ TIMESTAMP_GRAPHS=(
     # btc_stream_unweighted.bin
     # ethereum.bin
     # ia-online-ads-criteo-attrs.bin
-    ia-online-ads-criteo.bin
-    soc-bitcoin.bin
+    # ia-online-ads-criteo.bin
+    # soc-bitcoin.bin
 )
 
 INTERVAL_BIN_DIR=/data/xding9001/temporal/binary/interval_graphs
 INTERVAL_GRAPHS=(
-    africa.bin
+    # africa.bin
     # antarctica.bin
     # australia-oceania.bin
     # central-america.bin
     # north-america.bin
     # south-america.bin
-    wikipedia.bin
+    # wikipedia.bin
 )
 
 # Timestamp graphs converted to interval format (stored alongside timestamp graphs)
@@ -55,23 +58,25 @@ CONVERTED_INTERVAL_GRAPHS=(
 BUILD_DIR="$PROJECT_DIR/build/benchmark"
 
 # Timestamp online algorithms
+# TIMESTAMP_ONLINE_BIN=(temporal_bfs temporal_pagerank temporal_cc bench_temporal_kcore_hb)
+# TIMESTAMP_ONLINE_NAMES=(bfs pagerank cc kcore_hb)
 TIMESTAMP_ONLINE_BIN=(temporal_bfs bench_temporal_kcore_hb)
 TIMESTAMP_ONLINE_NAMES=(bfs kcore_hb)
-# Commented out: temporal_pagerank temporal_sssp temporal_cc
-# Commented out (filter-based): bench_temporal_kcore
 
 # Interval online algorithms
+# INTERVAL_ONLINE_BIN=(interval_bfs interval_pagerank interval_cc bench_temporal_kcore_hb)
+# INTERVAL_ONLINE_NAMES=(bfs pagerank cc kcore_hb)
 INTERVAL_ONLINE_BIN=(interval_bfs bench_temporal_kcore_hb)
 INTERVAL_ONLINE_NAMES=(bfs kcore_hb)
-# Commented out: interval_cc
-# Commented out (filter-based): interval_kcore
 
 # Static baseline algorithms (pre-extract then run)
+# STATIC_BIN=(static_bfs static_pagerank static_cc static_kcore_hb)
+# STATIC_NAMES=(bfs pagerank cc kcore_hb)
 STATIC_BIN=(static_bfs static_kcore_hb)
 STATIC_NAMES=(bfs kcore_hb)
-# Commented out (filter-based): static_kcore
 
-# Time window percentiles: each entry is "lo_pct,hi_pct" (of the [min_ts, max_ts] range)
+# Timestamp graphs: range queries [ts_start, ts_end].
+# Each entry is "lo_pct,hi_pct" (of the [min_ts, max_ts] range).
 WINDOWS=(
     "0,25"      # first quarter
     "25,50"     # second quarter
@@ -81,6 +86,10 @@ WINDOWS=(
     "50,100"    # second half
     "0,100"     # full range
 )
+
+# Interval graphs: single-timestamp queries (snapshot at t).
+# ts_start == ts_end triggers IvPred::Cover(t) in MakeIntervalPredicates.
+INTERVAL_QUERY_PCTS=(10 20 30 40 50 60 70 80 90)
 
 ROUNDS=${ROUNDS:-3}
 WARMUP=${WARMUP:-1}
@@ -100,7 +109,12 @@ export OMP_NUM_THREADS=$NUM_THREADS
 export PARLAY_NUM_THREADS=$NUM_THREADS
 
 # CSV header: mode is "temporal" or "static"
-echo "graph,algorithm,mode,window_pct,ts_start,ts_end,avg_time_s,extract_s,load_s,num_vertices,num_edges,extra_info" > "$CSV_FILE"
+# Load phases:
+#   timestamp: read_raw_s -> build_edges_s -> build_csr_s
+#   interval:  read_raw_s -> sort_s -> convert_s -> build_tree_s
+# Extract phases (static mode only): filter_s -> offsets_s -> flatten_s
+# Phases not applicable are left empty.
+echo "graph,algorithm,mode,window_pct,ts_start,ts_end,avg_time_s,extract_s,load_s,read_raw_s,build_edges_s,build_csr_s,sort_s,convert_s,build_tree_s,filter_s,offsets_s,flatten_s,num_vertices,num_edges,extra_info" > "$CSV_FILE"
 
 echo "=== Temporal Graph Algorithm Benchmarks ==="
 echo "threads=$NUM_THREADS  rounds=$ROUNDS  warmup=$WARMUP"
@@ -150,8 +164,6 @@ run_algo() {
             --top_sources="$BFS_TOP_SOURCES"
             --source_seed="$BFS_SOURCE_SEED"
         )
-    elif [[ "$algo_name" == "sssp" ]]; then
-        args+=(--source=0)
     fi
     if [[ "$algo_name" == "pagerank" ]]; then
         args+=(--max_iters=20)
@@ -164,24 +176,38 @@ run_algo() {
 
     if "${cmd[@]}" > "$log_file" 2>&1; then
         local avg_time load_s extract_s extra
+        local read_raw_s build_edges_s build_csr_s sort_s convert_s build_tree_s
+        local filter_s offsets_s flatten_s
         avg_time=$(grep -oP 'avg_time_s=\K[0-9.e+-]+' "$log_file" | tail -1 || echo "N/A")
         load_s=$(grep -oP 'load_s=\K[0-9.e+-]+' "$log_file" | head -1 || echo "N/A")
         extract_s=$(grep -oP 'extract_s=\K[0-9.e+-]+' "$log_file" | tail -1 || echo "N/A")
+
+        # Per-phase load timings (printed by LoadTimestampGraph / LoadIntervalGraph)
+        read_raw_s=$(grep -oP '\[load_phase\] read_raw_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
+        build_edges_s=$(grep -oP '\[load_phase\] build_edges_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
+        build_csr_s=$(grep -oP '\[load_phase\] build_csr_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
+        sort_s=$(grep -oP '\[load_phase\] sort_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
+        convert_s=$(grep -oP '\[load_phase\] convert_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
+        build_tree_s=$(grep -oP '\[load_phase\] build_tree_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
+
+        # Per-phase extract timings (printed by ExtractStaticGraph; static mode only)
+        filter_s=$(grep -oP '\[extract_phase\] filter_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
+        offsets_s=$(grep -oP '\[extract_phase\] offsets_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
+        flatten_s=$(grep -oP '\[extract_phase\] flatten_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
 
         extra=""
         case "$algo_name" in
             bfs)      extra=$(grep -oP 'reached=\K[0-9]+' "$log_file" | tail -1 || true) ;;
             pagerank) extra=$(grep -oP 'converged_iters=\K[0-9]+' "$log_file" | tail -1 || true) ;;
-            sssp)     extra=$(grep -oP 'reachable=\K[0-9]+' "$log_file" | tail -1 || true) ;;
             cc)       extra=$(grep -oP 'components=\K[0-9]+' "$log_file" | tail -1 || true) ;;
-            kcore)    extra=$(grep -oP 'largest_core=\K[0-9]+' "$log_file" | tail -1 || true) ;;
+            kcore_hb) extra=$(grep -oP 'largest_core=\K[0-9]+' "$log_file" | tail -1 || true) ;;
         esac
 
         echo "avg=${avg_time}s  extract=${extract_s}s  ${extra:+($extra)}"
-        echo "$graph_name,$algo_name,$mode,$window_label,$ts_start,$ts_end,$avg_time,$extract_s,$load_s,$n_vert,$n_edges,$extra" >> "$CSV_FILE"
+        echo "$graph_name,$algo_name,$mode,$window_label,$ts_start,$ts_end,$avg_time,$extract_s,$load_s,$read_raw_s,$build_edges_s,$build_csr_s,$sort_s,$convert_s,$build_tree_s,$filter_s,$offsets_s,$flatten_s,$n_vert,$n_edges,$extra" >> "$CSV_FILE"
     else
         echo "FAILED (see $log_file)"
-        echo "$graph_name,$algo_name,$mode,$window_label,$ts_start,$ts_end,FAILED,,,,," >> "$CSV_FILE"
+        echo "$graph_name,$algo_name,$mode,$window_label,$ts_start,$ts_end,FAILED,,,,,,,,,,,,,," >> "$CSV_FILE"
     fi
 }
 
@@ -222,19 +248,46 @@ for graph in "${graphs[@]}"; do
     echo "  graph_type=$graph_type  input=$graph_path"
     echo ""
 
-    for window in "${WINDOWS[@]}"; do
-        IFS=',' read -r lo_pct hi_pct <<< "$window"
-        window_label="${lo_pct}-${hi_pct}pct"
+    # Build the per-graph query list: range windows for timestamp graphs,
+    # single-timestamp snapshots for interval graphs.
+    local -a query_labels=() query_starts=() query_ends=()
+    if [[ "$graph_type" == "interval" ]]; then
+        for pct in "${INTERVAL_QUERY_PCTS[@]}"; do
+            if [[ "$ts_span" -eq 0 ]]; then
+                ts_q=$min_ts
+            else
+                ts_q=$(( min_ts + ts_span * pct / 100 ))
+            fi
+            query_labels+=("${pct}pct")
+            query_starts+=("$ts_q")
+            query_ends+=("$ts_q")
+        done
+    else
+        for window in "${WINDOWS[@]}"; do
+            IFS=',' read -r lo_pct hi_pct <<< "$window"
+            if [[ "$ts_span" -eq 0 ]]; then
+                ts_s=$min_ts
+                ts_e=$max_ts
+            else
+                ts_s=$(( min_ts + ts_span * lo_pct / 100 ))
+                ts_e=$(( min_ts + ts_span * hi_pct / 100 ))
+            fi
+            query_labels+=("${lo_pct}-${hi_pct}pct")
+            query_starts+=("$ts_s")
+            query_ends+=("$ts_e")
+        done
+    fi
 
-        if [[ "$ts_span" -eq 0 ]]; then
-            ts_start=$min_ts
-            ts_end=$max_ts
+    for qi in "${!query_labels[@]}"; do
+        window_label="${query_labels[$qi]}"
+        ts_start="${query_starts[$qi]}"
+        ts_end="${query_ends[$qi]}"
+
+        if [[ "$ts_start" -eq "$ts_end" ]]; then
+            echo "  --- Query [$window_label] => ts=$ts_start (point) ---"
         else
-            ts_start=$(( min_ts + ts_span * lo_pct / 100 ))
-            ts_end=$(( min_ts + ts_span * hi_pct / 100 ))
+            echo "  --- Window [$window_label] => ts=[$ts_start, $ts_end] ---"
         fi
-
-        echo "  --- Window [$lo_pct%, $hi_pct%] => ts=[$ts_start, $ts_end] ---"
 
         # Run online versions
         for i in "${!ONLINE_BIN[@]}"; do
@@ -260,3 +313,9 @@ run_dataset_group "$INTERVAL_BIN_DIR" "interval" "false" INTERVAL_ONLINE_BIN INT
 run_dataset_group "$CONVERTED_INTERVAL_BIN_DIR" "interval" "false" INTERVAL_ONLINE_BIN INTERVAL_ONLINE_NAMES "${CONVERTED_INTERVAL_GRAPHS[@]}"
 
 echo "=== Done. Results in $CSV_FILE ==="
+
+
+
+// TODO: static on interval logics may be wrong
+// TODO: benchmark timing for different part 
+// TODO: organize code, use a single main and multiple h // timestamp and interval unify to same files
