@@ -317,3 +317,8 @@ fi
 # TODO: static on interval logics may be wrong
 # TODO: benchmark timing for different part
 # TODO: organize code, use a single main and multiple h (timestamp and interval unify to same files)
+
+# TODO: 读图一次就可以 然后build tree可以build很多次
+# TODO: 每个query 边数的percentage记一下
+# TODO: BFS visited了多少个点 也要记一下
+# TODO: 
