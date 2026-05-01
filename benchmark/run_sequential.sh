@@ -21,11 +21,9 @@ cd "$PROJECT_DIR/build"
 cmake .. -DCMAKE_BUILD_TYPE=Release
 cmake --build . -j"$(nproc)" --target \
     ts_range \
-    temporal_bfs bench_temporal_kcore_hb \
-    interval_bfs \
+    temporal_bfs temporal_kcore_hb \
     static_bfs static_kcore_hb
     # temporal_pagerank temporal_cc \
-    # interval_pagerank interval_cc \
     # static_pagerank static_cc
 echo "=== Build complete ==="
 echo ""
@@ -60,17 +58,12 @@ CONVERTED_INTERVAL_GRAPHS=(
 
 BUILD_DIR="$PROJECT_DIR/build/benchmark"
 
-# Timestamp online algorithms
-# TIMESTAMP_ONLINE_BIN=(temporal_bfs temporal_pagerank temporal_cc bench_temporal_kcore_hb)
-# TIMESTAMP_ONLINE_NAMES=(bfs pagerank cc kcore_hb)
-TIMESTAMP_ONLINE_BIN=(temporal_bfs bench_temporal_kcore_hb)
-TIMESTAMP_ONLINE_NAMES=(bfs kcore_hb)
-
-# Interval online algorithms
-# INTERVAL_ONLINE_BIN=(interval_bfs interval_pagerank interval_cc bench_temporal_kcore_hb)
-# INTERVAL_ONLINE_NAMES=(bfs pagerank cc kcore_hb)
-INTERVAL_ONLINE_BIN=(interval_bfs bench_temporal_kcore_hb)
-INTERVAL_ONLINE_NAMES=(bfs kcore_hb)
+# Online algorithms — same binaries handle both timestamp and interval modes,
+# switched by --graph_type at runtime (sources in algorithms/temporal/).
+# TEMPORAL_ONLINE_BIN=(temporal_bfs temporal_pagerank temporal_cc temporal_kcore_hb)
+# TEMPORAL_ONLINE_NAMES=(bfs pagerank cc kcore_hb)
+TEMPORAL_ONLINE_BIN=(temporal_bfs temporal_kcore_hb)
+TEMPORAL_ONLINE_NAMES=(bfs kcore_hb)
 
 # Static baseline algorithms (pre-extract then run)
 # STATIC_BIN=(static_bfs static_pagerank static_cc static_kcore_hb)
@@ -323,8 +316,15 @@ for graph in "${graphs[@]}"; do
 done
 }
 
-run_dataset_group "$TIMESTAMP_BIN_DIR" "timestamp" "false" TIMESTAMP_ONLINE_BIN TIMESTAMP_ONLINE_NAMES "${TIMESTAMP_GRAPHS[@]}"
-run_dataset_group "$INTERVAL_BIN_DIR" "interval" "false" INTERVAL_ONLINE_BIN INTERVAL_ONLINE_NAMES "${INTERVAL_GRAPHS[@]}"
-run_dataset_group "$CONVERTED_INTERVAL_BIN_DIR" "interval" "false" INTERVAL_ONLINE_BIN INTERVAL_ONLINE_NAMES "${CONVERTED_INTERVAL_GRAPHS[@]}"
+run_dataset_group "$TIMESTAMP_BIN_DIR" "timestamp" "false" TEMPORAL_ONLINE_BIN TEMPORAL_ONLINE_NAMES "${TIMESTAMP_GRAPHS[@]}"
+run_dataset_group "$INTERVAL_BIN_DIR" "interval" "false" TEMPORAL_ONLINE_BIN TEMPORAL_ONLINE_NAMES "${INTERVAL_GRAPHS[@]}"
+run_dataset_group "$CONVERTED_INTERVAL_BIN_DIR" "interval" "false" TEMPORAL_ONLINE_BIN TEMPORAL_ONLINE_NAMES "${CONVERTED_INTERVAL_GRAPHS[@]}"
 
 echo "=== Done. Results in $CSV_FILE ==="
+
+# Pivot the long-form CSV into wide-form summary + breakdown CSVs.
+PIVOT_SCRIPT="${SCRIPT_DIR}/csv_pivot.py"
+if [[ -f "$PIVOT_SCRIPT" ]]; then
+    python3 "$PIVOT_SCRIPT" "$CSV_FILE" || \
+        echo "WARNING: csv_pivot.py failed; long-form CSV is still at $CSV_FILE"
+fi
