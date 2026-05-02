@@ -1,6 +1,6 @@
 // --graph_type=timestamp
 #include "algorithms/static/static_common.h"
-#include "../../bfs/bfs_core.h"
+#include "algorithms/algo/bfs_core.h"
 
 DEFINE_bool(temporal_bfs_use_streaming, false,
             "if true, use streaming BFS (container for_each_edge); default runs the original "

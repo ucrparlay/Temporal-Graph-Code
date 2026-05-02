@@ -95,43 +95,43 @@ set(KCORE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore/KCore/kcore.cpp)
 #endif()
 
 # Add convert_to_temporal executable
-add_executable(convert_to_temporal benchmark/kcore/KCore/convert_to_temporal.cpp)
+#add_executable(convert_to_temporal benchmark/kcore/KCore/convert_to_temporal.cpp)
 
 # Set C++ standard for convert_to_temporal (using C++17 for compatibility)
-set_target_properties(convert_to_temporal PROPERTIES
-    CXX_STANDARD 17
-    CXX_STANDARD_REQUIRED ON
-)
+#set_target_properties(convert_to_temporal PROPERTIES
+ #   CXX_STANDARD 17
+ #   CXX_STANDARD_REQUIRED ON
+#)
 
 # Include directories for convert_to_temporal
-target_include_directories(convert_to_temporal PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore/external/parlaylib/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore
-)
+#target_include_directories(convert_to_temporal PRIVATE
+ #   ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore/external/parlaylib/include
+  #  ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore
+#)
 
 # Set output directory for convert_to_temporal to benchmark subdirectory
-set_target_properties(convert_to_temporal PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/benchmark
-)
+#set_target_properties(convert_to_temporal PROPERTIES
+ #   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/benchmark
+#)
 
 # Add test_converter executable
-add_executable(test_converter benchmark/kcore/KCore/test_converter.cpp)
-set_target_properties(test_converter PROPERTIES
-    CXX_STANDARD 17
-    CXX_STANDARD_REQUIRED ON
-)
+#add_executable(test_converter benchmark/kcore/KCore/test_converter.cpp)
+#set_target_properties(test_converter PROPERTIES
+ #   CXX_STANDARD 17
+  #  CXX_STANDARD_REQUIRED ON
+#)
 
 # Include directories for test_converter
-target_include_directories(test_converter PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore/external/parlaylib/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
+#target_include_directories(test_converter PRIVATE
+ #   ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore/external/parlaylib/include
+  #  ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore
+   # ${CMAKE_CURRENT_SOURCE_DIR}/include
+#)
 
 # Set output directory for test_converter to benchmark subdirectory
-set_target_properties(test_converter PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/benchmark
-)
+#set_target_properties(test_converter PROPERTIES
+ #   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/benchmark
+#)
 
 add_subdirectory(benchmark)
 add_subdirectory(examples)

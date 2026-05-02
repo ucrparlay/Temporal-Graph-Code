@@ -17,7 +17,7 @@
 #include "io.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
-#include "temporal_interval_graph.h"
+#include "temporal_graph.h"
 
 using Clock = std::chrono::steady_clock;
 

@@ -1,4 +1,4 @@
-#include "algorithms/algo/pagerank.h"
+#include "../algo/pagerank.h"
 
 DEFINE_uint32(max_iters, 20, "maximum PageRank iterations");
 DEFINE_double(damping, 0.85, "PageRank damping factor");
