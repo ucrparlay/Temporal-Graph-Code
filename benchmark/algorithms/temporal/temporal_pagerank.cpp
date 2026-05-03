@@ -1,8 +1,5 @@
 #include "../algo/pagerank.h"
 
-DEFINE_uint32(max_iters, 20, "maximum PageRank iterations");
-DEFINE_double(damping, 0.85, "PageRank damping factor");
-DEFINE_double(epsilon, 1e-6, "convergence threshold (L1 norm)");
 
 int main(int argc, char** argv) {
   gflags::ParseCommandLineFlags(&argc, &argv, true);
