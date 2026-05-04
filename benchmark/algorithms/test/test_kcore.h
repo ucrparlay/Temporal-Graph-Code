@@ -1,0 +1,289 @@
+#pragma once
+#include "algorithms/algo/kcore.h"
+void RunTimestampTemporalKCoreHBBenchmark(const TGraph& G,int32_t ts_start, int32_t ts_end) {
+
+    auto preds = MakeWindowPredicates(ts_start, ts_end);
+
+    std::cout << "[temporal_kcore_hb] ts_window=[" << ts_start << ","
+              << ts_end << "]"
+              << " bidirectional=" << (FLAGS_bidirectional ? "true" : "false")
+              << " rounds=" << FLAGS_rounds
+              << " graph_type=timestamp\n";
+
+    if (!FLAGS_bidirectional) {
+      std::cerr << "[temporal_kcore_hb] Warning: KCore assumes symmetric graph. "
+                   "Consider using --bidirectional=true.\n";
+    }
+
+    RunWarmup("[temporal_kcore_hb]",
+              [&]() { return TemporalKCoreHB<TGraph, TEdge, Pred>(G, preds); });
+
+    double total_time = 0.0;
+    uintV last_largest = 0;
+    for (uint32_t r = 0; r < FLAGS_rounds; r++) {
+      auto t0 = Clock::now();
+      auto result = TemporalKCoreHB<TGraph, TEdge, Pred>(G, preds);
+      auto t1 = Clock::now();
+      double elapsed = SecondsSince(t0, t1);
+      total_time += elapsed;
+      last_largest = result.largest_core;
+      std::cout << "[temporal_kcore_hb] round=" << r
+                << " largest_core=" << result.largest_core
+                << " time_s=" << elapsed << "\n";
+    }
+
+    std::cout << "[temporal_kcore_hb] avg_time_s=" << (total_time / FLAGS_rounds)
+              << " largest_core=" << last_largest << "\n";
+}
+void RunIntervalTemporalKCoreHBBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_end) {
+    auto preds = MakeIntervalPredicates(ts_start, ts_end);
+
+    std::cout << "[temporal_kcore_hb] ts_window=[" << ts_start << ","
+              << ts_end << "]"
+              << " bidirectional=" << (FLAGS_bidirectional ? "true" : "false")
+              << " rounds=" << FLAGS_rounds
+              << " graph_type=interval\n";
+
+    if (!FLAGS_bidirectional) {
+      std::cerr << "[temporal_kcore_hb] Warning: KCore assumes symmetric graph. "
+                   "Consider using --bidirectional=true.\n";
+    }
+
+    RunWarmup("[temporal_kcore_hb]",
+              [&]() { return TemporalKCoreHB<IvGraph, IvEdge, IvPred>(G, preds); });
+
+    double total_time = 0.0;
+    uintV last_largest = 0;
+    for (uint32_t r = 0; r < FLAGS_rounds; r++) {
+      auto t0 = Clock::now();
+      auto result = TemporalKCoreHB<IvGraph, IvEdge, IvPred>(G, preds);
+      auto t1 = Clock::now();
+      double elapsed = SecondsSince(t0, t1);
+      total_time += elapsed;
+      last_largest = result.largest_core;
+      std::cout << "[temporal_kcore_hb] round=" << r
+                << " largest_core=" << result.largest_core
+                << " time_s=" << elapsed << "\n";
+    }
+
+    std::cout << "[temporal_kcore_hb] avg_time_s=" << (total_time / FLAGS_rounds)
+              << " largest_core=" << last_largest << "\n";
+}
+
+void RunTimestampStaticKCoreHBBenchmark(const TGraph& G,int32_t ts_start, int32_t ts_end) {
+    auto preds = MakeWindowPredicates(ts_start, ts_end);
+    auto [eg, extract_time] = ExtractStaticGraph(G, preds);
+    StaticGraph SG = std::move(eg);
+
+    std::cout << "[static_kcore_hb] ts_window=[" << ts_start << ","
+              << ts_end << "]"
+              << " bidirectional=" << (FLAGS_bidirectional ? "true" : "false")
+              << " rounds=" << FLAGS_rounds
+              << " graph_type=timestamp\n";
+
+    if (!FLAGS_bidirectional) {
+      std::cerr << "[static_kcore_hb] Warning: KCore assumes symmetric graph. "
+                   "Consider using --bidirectional=true.\n";
+    }
+
+    RunWarmup("[static_kcore_hb]", [&]() { return StaticKCoreHB(SG); });
+
+    double total_time = 0.0;
+    uintV last_largest = 0;
+    for (uint32_t r = 0; r < FLAGS_rounds; r++) {
+      auto t0 = Clock::now();
+      auto result = StaticKCoreHB(SG);
+      auto t1 = Clock::now();
+      double elapsed = SecondsSince(t0, t1);
+      total_time += elapsed;
+      last_largest = result.largest_core;
+      std::cout << "[static_kcore_hb] round=" << r
+                << " largest_core=" << result.largest_core
+                << " time_s=" << elapsed << "\n";
+    }
+
+    std::cout << "[static_kcore_hb] avg_time_s=" << (total_time / FLAGS_rounds)
+              << " largest_core=" << last_largest
+              << " extract_s=" << extract_time << "\n";
+}
+void RunIntervalStaticKCoreHBBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_end) {
+    auto preds = MakeIntervalPredicates(ts_start, ts_end);
+    auto [eg, extract_time] = ExtractStaticGraph(G, preds);
+    StaticGraph SG = std::move(eg);
+
+    std::cout << "[static_kcore_hb] ts_window=[" << ts_start << ","
+              << ts_end << "]"
+              << " bidirectional=" << (FLAGS_bidirectional ? "true" : "false")
+              << " rounds=" << FLAGS_rounds
+              << " graph_type=interval\n";
+
+    if (!FLAGS_bidirectional) {
+      std::cerr << "[static_kcore_hb] Warning: KCore assumes symmetric graph. "
+                   "Consider using --bidirectional=true.\n";
+    }
+
+    RunWarmup("[static_kcore_hb]", [&]() { return StaticKCoreHB(SG); });
+
+    double total_time = 0.0;
+    uintV last_largest = 0;
+    for (uint32_t r = 0; r < FLAGS_rounds; r++) {
+      auto t0 = Clock::now();
+      auto result = StaticKCoreHB(SG);
+      auto t1 = Clock::now();
+      double elapsed = SecondsSince(t0, t1);
+      total_time += elapsed;
+      last_largest = result.largest_core;
+      std::cout << "[static_kcore_hb] round=" << r
+                << " largest_core=" << result.largest_core
+                << " time_s=" << elapsed << "\n";
+    }
+
+    std::cout << "[static_kcore_hb] avg_time_s=" << (total_time / FLAGS_rounds)
+              << " largest_core=" << last_largest
+              << " extract_s=" << extract_time << "\n";
+}
+
+void RunTimestampStaticKCoreBenchmark(const TGraph& G,int32_t ts_start, int32_t ts_end) {
+    auto preds = MakeWindowPredicates(ts_start, ts_end);
+    auto [eg, extract_time] = ExtractStaticGraph(G, preds);
+    StaticGraph SG = std::move(eg);
+
+    std::cout << "[static_kcore] ts_window=[" << ts_start << ","
+              << ts_end << "]"
+              << " bidirectional=" << (FLAGS_bidirectional ? "true" : "false")
+              << " rounds=" << FLAGS_rounds
+              << " graph_type=timestamp\n";
+
+    if (!FLAGS_bidirectional) {
+      std::cerr << "[static_kcore] Warning: KCore assumes symmetric graph. "
+                   "Consider using --bidirectional=true.\n";
+    }
+
+    RunWarmup("[static_kcore]", [&]() { return StaticKCore(SG); });
+
+    double total_time = 0.0;
+    uintV last_largest = 0;
+    for (uint32_t r = 0; r < FLAGS_rounds; r++) {
+      auto t0 = Clock::now();
+      auto result = StaticKCore(SG);
+      auto t1 = Clock::now();
+      double elapsed = SecondsSince(t0, t1);
+      total_time += elapsed;
+      last_largest = result.largest_core;
+      std::cout << "[static_kcore] round=" << r
+                << " largest_core=" << result.largest_core
+                << " time_s=" << elapsed << "\n";
+    }
+
+    std::cout << "[static_kcore] avg_time_s=" << (total_time / FLAGS_rounds)
+              << " largest_core=" << last_largest
+              << " extract_s=" << extract_time << "\n";
+}
+
+
+void RunIntervalStaticKCoreBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_end) {
+    auto preds = MakeIntervalPredicates(ts_start, ts_end);
+    auto [eg, extract_time] = ExtractStaticGraph(G, preds);
+    StaticGraph SG = std::move(eg);
+
+    std::cout << "[static_kcore] ts_window=[" << ts_start << ","
+              << ts_end << "]"
+              << " bidirectional=" << (FLAGS_bidirectional ? "true" : "false")
+              << " rounds=" << FLAGS_rounds
+              << " graph_type=interval\n";
+
+    if (!FLAGS_bidirectional) {
+      std::cerr << "[static_kcore] Warning: KCore assumes symmetric graph. "
+                   "Consider using --bidirectional=true.\n";
+    }
+
+    RunWarmup("[static_kcore]", [&]() { return StaticKCore(SG); });
+
+    double total_time = 0.0;
+    uintV last_largest = 0;
+    for (uint32_t r = 0; r < FLAGS_rounds; r++) {
+      auto t0 = Clock::now();
+      auto result = StaticKCore(SG);
+      auto t1 = Clock::now();
+      double elapsed = SecondsSince(t0, t1);
+      total_time += elapsed;
+      last_largest = result.largest_core;
+      std::cout << "[static_kcore] round=" << r
+                << " largest_core=" << result.largest_core
+                << " time_s=" << elapsed << "\n";
+    }
+
+    std::cout << "[static_kcore] avg_time_s=" << (total_time / FLAGS_rounds)
+              << " largest_core=" << last_largest
+              << " extract_s=" << extract_time << "\n";
+}
+
+void RunTimestampTemporalKCoreBenchmark(const TGraph& G,int32_t ts_start, int32_t ts_end) {
+    auto preds = MakeWindowPredicates(ts_start, ts_end);
+
+    std::cout << "[temporal_kcore] ts_window=[" << ts_start << ","
+              << ts_end << "]"
+              << " bidirectional=" << (FLAGS_bidirectional ? "true" : "false")
+              << " rounds=" << FLAGS_rounds
+              << " graph_type=timestamp\n";
+
+    if (!FLAGS_bidirectional) {
+      std::cerr
+          << "[temporal_kcore] Warning: KCore assumes symmetric graph. "
+             "Consider using --bidirectional=true.\n";
+    }
+
+    RunWarmup("[temporal_kcore]", [&]() { return TemporalKCore<TGraph, TEdge, Pred>(G, preds); });
+
+    double total_time = 0.0;
+    uintV last_largest = 0;
+    for (uint32_t r = 0; r < FLAGS_rounds; r++) {
+      auto t0 = Clock::now();
+      auto result = TemporalKCore<TGraph, TEdge ,Pred>(G, preds);
+      auto t1 = Clock::now();
+      double elapsed = SecondsSince(t0, t1);
+      total_time += elapsed;
+      last_largest = result.largest_core;
+      std::cout << "[temporal_kcore] round=" << r
+                << " largest_core=" << result.largest_core
+                << " time_s=" << elapsed << "\n";
+    }
+
+    std::cout << "[temporal_kcore] avg_time_s=" << (total_time / FLAGS_rounds)
+              << " largest_core=" << last_largest << "\n";
+}
+
+void RunIntervalTemporalKCoreBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_end) {
+    auto preds = MakeIntervalPredicates(ts_start, ts_end);
+
+    std::cout << "[temporal_kcore] ts_window=[" << ts_start << ","
+              << ts_end << "]"
+              << " bidirectional=" << (FLAGS_bidirectional ? "true" : "false")
+              << " rounds=" << FLAGS_rounds
+              << " graph_type=interval\n";
+
+    if (!FLAGS_bidirectional) {
+      std::cerr
+          << "[temporal_kcore] Warning: KCore assumes symmetric graph. "
+             "Consider using --bidirectional=true.\n";
+    }
+
+    RunWarmup("[temporal_kcore]", [&]() { return TemporalKCore<IvGraph, IvEdge, IvPred>(G, preds); });
+
+    double total_time = 0.0;
+    uintV last_largest = 0;
+    for (uint32_t r = 0; r < FLAGS_rounds; r++) {
+      auto t0 = Clock::now();
+      auto result = TemporalKCore<IvGraph, IvEdge, IvPred>(G, preds);
+      auto t1 = Clock::now();
+      double elapsed = SecondsSince(t0, t1);
+      total_time += elapsed;
+      last_largest = result.largest_core;
+      std::cout << "[temporal_kcore] round=" << r
+                << " largest_core=" << result.largest_core
+                << " time_s=" << elapsed << "\n";
+    }
+
+    std::cout << "[temporal_kcore] avg_time_s=" << (total_time / FLAGS_rounds)
+              << " largest_core=" << last_largest << "\n";
+}

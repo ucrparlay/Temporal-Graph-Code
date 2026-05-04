@@ -1,4 +1,3 @@
-#include "algorithms/algo/bfs.h"
 #include "algorithms/test/test_bfs.h"
 
 
@@ -14,7 +13,7 @@ int main(int argc, char** argv) {
     std::cout << "[temporal_bfs] n=" << G.num_vertices()
               << " m=" << G.num_edges()
               << " load_s=" << SecondsSince(t_load0, t_load1) << "\n";
-    RunTimestampTemporalBFSBenchmark(G);
+    RunTimestampTemporalBFSBenchmark(G,FLAGS_ts_start,FLAGS_ts_end);
     return 0;
   }
 
@@ -24,7 +23,7 @@ int main(int argc, char** argv) {
     std::cout << "[temporal_bfs] n=" << G.num_vertices()
               << " m=" << G.num_edges()
               << " load_s=" << SecondsSince(t_load0, t_load1) << "\n";
-    RunIntervalTemporalBFSBenchmark(G);
+    RunIntervalTemporalBFSBenchmark(G,FLAGS_ts_start,FLAGS_ts_end);
     return 0;
   }
 
