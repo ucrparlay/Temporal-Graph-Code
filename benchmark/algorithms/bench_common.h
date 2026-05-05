@@ -26,6 +26,14 @@ DEFINE_string(input, "", "path to input graph file (.txt or .bin)");
 DEFINE_string(format, "txt", "input format: 'txt' or 'bin'");
 DEFINE_uint32(ts_start, 0, "temporal window start timestamp");
 DEFINE_uint32(ts_end, UINT32_MAX, "temporal window end timestamp");
+DEFINE_string(ts_start_seq, "",
+              "optional comma-separated timestamp/window starts, e.g., "
+              "'10' or '10,20,30'; if set, overrides --ts_start");
+
+DEFINE_string(ts_end_seq, "",
+              "optional comma-separated timestamp/window ends, e.g., "
+              "'15' or '15,25,35'; if empty while --ts_start_seq is set, "
+              "each start is treated as a single-point query");
 DEFINE_uint32(tmax_override, 0,
               "if >0, override inferred tmax=max_ts+1 when converting "
               "timestamp .bin to interval edges");
@@ -44,7 +52,9 @@ DEFINE_uint32(top_sources, 0,
 DEFINE_uint32(source_seed, 42,
               "RNG seed for deterministic multi-source selection");
 DEFINE_bool(bidirectional, true, "add reverse edges for undirected semantics");
-DEFINE_string(graph_type, "timestamp","temporal graph type: 'timestamp' or 'interval'");
+DEFINE_string(graph_type, "timestamp",
+              "temporal graph type: 'timestamp', 'interval', or 'both'; "
+              "default is 'both'");
 
 // --------------- Type aliases ---------------
 
@@ -68,7 +78,111 @@ using Clock = std::chrono::steady_clock;
 inline double SecondsSince(Clock::time_point t0, Clock::time_point t1) {
   return std::chrono::duration<double>(t1 - t0).count();
 }
+struct TimeWindow {
+  uint32_t start;
+  uint32_t end;
+};
 
+inline std::vector<uint32_t> ParseUint32Csv(const std::string& s,
+                                            const char* flag_name) {
+  std::vector<uint32_t> vals;
+  std::stringstream ss(s);
+  std::string tok;
+
+  while (std::getline(ss, tok, ',')) {
+    if (tok.empty()) {
+      std::cerr << "Error: empty token in --" << flag_name << "=" << s << "\n";
+      std::exit(1);
+    }
+
+    size_t pos = 0;
+    unsigned long long x = 0;
+    try {
+      x = std::stoull(tok, &pos);
+    } catch (...) {
+      std::cerr << "Error: invalid uint32 token '" << tok
+                << "' in --" << flag_name << "=" << s << "\n";
+      std::exit(1);
+    }
+
+    if (pos != tok.size() || x > UINT32_MAX) {
+      std::cerr << "Error: invalid uint32 token '" << tok
+                << "' in --" << flag_name << "=" << s << "\n";
+      std::exit(1);
+    }
+
+    vals.push_back((uint32_t)x);
+  }
+
+  if (vals.empty()) {
+    std::cerr << "Error: --" << flag_name << " is empty\n";
+    std::exit(1);
+  }
+
+  return vals;
+}
+
+inline std::vector<TimeWindow> GetTimeWindowsFromFlags() {
+  // Fully backward-compatible path.
+  if (FLAGS_ts_start_seq.empty() && FLAGS_ts_end_seq.empty()) {
+    if (FLAGS_ts_start > FLAGS_ts_end) {
+      std::cerr << "Error: --ts_start must be <= --ts_end\n";
+      std::exit(1);
+    }
+    return {{FLAGS_ts_start, FLAGS_ts_end}};
+  }
+
+  std::vector<uint32_t> starts;
+  std::vector<uint32_t> ends;
+
+  if (!FLAGS_ts_start_seq.empty()) {
+    starts = ParseUint32Csv(FLAGS_ts_start_seq, "ts_start_seq");
+  } else {
+    starts = {FLAGS_ts_start};
+  }
+
+  if (!FLAGS_ts_end_seq.empty()) {
+    ends = ParseUint32Csv(FLAGS_ts_end_seq, "ts_end_seq");
+  } else {
+    // Important: if user gives only --ts_start_seq, treat it as point queries.
+    // Example: --ts_start_seq=10,20,30 means [10,10], [20,20], [30,30].
+    if (!FLAGS_ts_start_seq.empty()) {
+      ends = starts;
+    } else {
+      ends = {FLAGS_ts_end};
+    }
+  }
+
+  // Broadcast one side if needed.
+  // Example: --ts_start_seq=10,20,30 --ts_end_seq=100
+  // gives [10,100], [20,100], [30,100].
+  if (starts.size() == 1 && ends.size() > 1) {
+    starts.assign(ends.size(), starts[0]);
+  }
+  if (ends.size() == 1 && starts.size() > 1) {
+    ends.assign(starts.size(), ends[0]);
+  }
+
+  if (starts.size() != ends.size()) {
+    std::cerr << "Error: --ts_start_seq and --ts_end_seq must have the same "
+              << "length, unless one side has length 1 for broadcasting\n";
+    std::exit(1);
+  }
+
+  std::vector<TimeWindow> windows;
+  windows.reserve(starts.size());
+
+  for (size_t i = 0; i < starts.size(); i++) {
+    if (starts[i] > ends[i]) {
+      std::cerr << "Error: invalid time window [" << starts[i]
+                << ", " << ends[i] << "] at index " << i << "\n";
+      std::exit(1);
+    }
+    windows.push_back({starts[i], ends[i]});
+  }
+
+  return windows;
+}
 // --------------- Predicate builder ---------------
 
 inline std::vector<Pred> MakeWindowPredicates(Timestamp ts_start,
