@@ -71,6 +71,7 @@ void RunTimestampStaticBFSBenchmark(const TGraph& G,int32_t ts_start, int32_t ts
     auto preds = MakeWindowPredicates(ts_start, ts_end);
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
     StaticGraph SG = std::move(eg);
+    std::cout << "[query_info] window_edges=" << SG.num_edges() << "\n";
 
     // PickSources uses G.num_vertices() (not SG.num_vertices()) so the
     // source set matches what temporal/interval BFS would pick on the
@@ -99,6 +100,7 @@ void RunIntervalStaticBFSBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts
     auto preds = MakeIntervalPredicates(ts_start, ts_end);
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
     StaticGraph SG = std::move(eg);
+    std::cout << "[query_info] window_edges=" << SG.num_edges() << "\n";
 
     auto sources = PickSources(G.num_vertices(), FLAGS_num_sources, FLAGS_source_seed);
     std::cout << "[static_bfs] num_sources=" << sources.size()

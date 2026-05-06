@@ -140,19 +140,28 @@ KCoreResult StaticKCoreHB(const StaticGraph& SG) {
   auto core_numbers = parlay::sequence<uintV>(n, 0);
   auto frontier = parlay::sequence<uintV>::uninitialized(n);
 
-  uintV max_deg = parlay::reduce(degrees, parlay::maximum<uintV>());
+  // Active set: vertices not yet peeled. Replaces the O(n) full scan per k
+  // batch — and lets us jump k straight to the current min active degree
+  // when nothing in [k, k+NUM_BUCKETS) is left to peel.
+  parlay::sequence<uintV> active =
+      parlay::tabulate<uintV>(n, [](size_t i) { return (uintV)i; });
+
   uintV max_core = 0;
 
   auto buckets = parlay::tabulate<hashbag<uintV>>(
       NUM_BUCKETS, [&](size_t) { return hashbag<uintV>(n); });
 
-  for (uintV k = 0; k <= max_deg; k += NUM_BUCKETS) {
-    max_deg = parlay::reduce(degrees, parlay::maximum<uintV>());
-    if (max_deg < k) break;
+  uintV k = 0;
+  while (!active.empty()) {
+    uintV min_deg = parlay::reduce(
+        parlay::map(active, [&](uintV v) { return degrees[v]; }),
+        parlay::minimum<uintV>());
+    if (min_deg >= k + NUM_BUCKETS) {
+      k = (min_deg / NUM_BUCKETS) * NUM_BUCKETS;
+    }
 
-    // Seed buckets: vertices whose current degree falls in [k, k+NUM_BUCKETS)
-    parlay::parallel_for(0, n, [&](size_t idx) {
-      uintV v = (uintV)idx;
+    parlay::parallel_for(0, active.size(), [&](size_t idx) {
+      uintV v = active[idx];
       uintV d = degrees[v];
       if (d >= k && d < k + NUM_BUCKETS) {
         buckets[d - k].insert(v);
@@ -183,6 +192,13 @@ KCoreResult StaticKCoreHB(const StaticGraph& SG) {
         size = buckets[i].pack_into(make_slice(frontier));
       }
     }
+
+    // Anyone still active must have degree >= k+NUM_BUCKETS; everything in
+    // [k, k+NUM_BUCKETS) was peeled this batch (degree got pinned by
+    // fetch_and_add_bounded).
+    uintV cutoff = k + NUM_BUCKETS;
+    active = parlay::filter(active, [&](uintV v) { return degrees[v] >= cutoff; });
+    k = cutoff;
   }
 
   return {std::move(core_numbers), max_core};
@@ -204,20 +220,28 @@ KCoreResult TemporalKCoreHB(const GraphT& G, const std::vector<PredT>& preds) {
   auto core_numbers = parlay::sequence<uintV>(n, 0);
   auto frontier = parlay::sequence<uintV>::uninitialized(n);
 
+  // See StaticKCoreHB for the active-set + jump-k rationale; same idea, with
+  // the precomputed temporal adjacency in `adj` instead of CSR neighbours.
+  parlay::sequence<uintV> active =
+      parlay::tabulate<uintV>(n, [](size_t i) { return (uintV)i; });
+
   constexpr uintV NUM_BUCKETS = 16;
-  uintV max_deg = parlay::reduce(degrees, parlay::maximum<uintV>());
   uintV max_core = 0;
 
   auto buckets = parlay::tabulate<hashbag<uintV>>(
       NUM_BUCKETS, [&](size_t) { return hashbag<uintV>(n); });
 
-  for (uintV k = 0; k <= max_deg; k += NUM_BUCKETS) {
-    max_deg = parlay::reduce(degrees, parlay::maximum<uintV>());
-    if (max_deg < k) break;
+  uintV k = 0;
+  while (!active.empty()) {
+    uintV min_deg = parlay::reduce(
+        parlay::map(active, [&](uintV v) { return degrees[v]; }),
+        parlay::minimum<uintV>());
+    if (min_deg >= k + NUM_BUCKETS) {
+      k = (min_deg / NUM_BUCKETS) * NUM_BUCKETS;
+    }
 
-    // Seed buckets: vertices whose current degree falls in [k, k+NUM_BUCKETS)
-    parlay::parallel_for(0, n, [&](size_t idx) {
-      uintV v = (uintV)idx;
+    parlay::parallel_for(0, active.size(), [&](size_t idx) {
+      uintV v = active[idx];
       uintV d = degrees[v];
       if (d >= k && d < k + NUM_BUCKETS) {
         buckets[d - k].insert(v);
@@ -246,6 +270,10 @@ KCoreResult TemporalKCoreHB(const GraphT& G, const std::vector<PredT>& preds) {
         size = buckets[i].pack_into(make_slice(frontier));
       }
     }
+
+    uintV cutoff = k + NUM_BUCKETS;
+    active = parlay::filter(active, [&](uintV v) { return degrees[v] >= cutoff; });
+    k = cutoff;
   }
 
   return {std::move(core_numbers), max_core};
