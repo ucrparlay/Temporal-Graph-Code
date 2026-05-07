@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pivot the long-form benchmark CSV into two wide-form CSVs.
+"""Pivot the long-form benchmark CSV into wide-form CSVs.
 
 Input
 -----
@@ -10,18 +10,22 @@ The CSV produced by run_benchmarks.sh / run_sequential.sh, with columns:
     num_vertices,num_edges,window_edges,extra_info
 
 `mode` is "temporal" (online) or "static" (pre-extracted).
-`window_pct` is e.g. "0-25pct" (range query) or "10pct" (single-point query).
+`window_pct` is e.g. "0-25pct" (range query, timestamp graph) or "10pct"
+(single-point query, interval graph).
 `window_edges` is the count of edges matching the time predicate; emitted by
 the static benchmarks and reused for the matching temporal row in the pivot.
 
 Outputs
 -------
-<input>_summary.csv:
-    One row per graph. Columns are grouped algorithm -> window -> mode:
+<input>_summary_timestamp.csv, <input>_summary_interval.csv:
+    Two summary tables, split by graph type. Range-window rows (e.g. "0-25pct")
+    go to the timestamp file; single-point rows (e.g. "10pct") to the interval
+    file. Each file contains only the windows that occur in that family, so
+    columns stay tight.
+    Schema (per file):
         graph, num_edges,
         <algo>_<w>_temporal, <algo>_<w>_static    (one pair per (algo, w))
     Cell value: "<avg_time_s> (<window_edges>/<num_edges>)".
-    A trailing num_edges column lets the reader recover the denominator.
 
 <input>_breakdown.csv:
     Long-form, one row per (graph, algorithm, mode, window_pct), with all
@@ -51,6 +55,12 @@ def label(window_pct: str) -> str:
     return window_pct
 
 
+def is_range_window(window_pct: str) -> bool:
+    """Range windows ('0-25pct', ...) come from timestamp graphs; single-point
+    windows ('10pct', ...) come from interval graphs."""
+    return "-" in window_pct
+
+
 def parse_float(s):
     if s is None or s == "" or s == "FAILED" or s == "N/A":
         return None
@@ -69,26 +79,19 @@ def format_cell(avg_time: str, window_edges: str, num_edges: str) -> str:
     return f"{avg_time} ({we}/{ne})"
 
 
-def pivot(in_path: str, summary_path: str, breakdown_path: str) -> None:
-    with open(in_path, newline="") as f:
-        rows = list(csv.DictReader(f))
+def _write_summary(path, rows, index, algos):
+    """Write one summary file from a subset of rows.
 
+    `rows` is the long-form subset belonging to this graph family
+    (timestamp or interval); `index` is the full lookup table; `algos`
+    is the global algorithm order so columns are stable across files.
+    """
     if not rows:
-        sys.exit(f"error: input CSV is empty: {in_path}")
+        return False
 
-    # First-seen order for stable column layout.
-    algos = list(OrderedDict.fromkeys(r["algorithm"] for r in rows))
     windows = list(OrderedDict.fromkeys(r["window_pct"] for r in rows))
     graphs = list(OrderedDict.fromkeys(r["graph"] for r in rows))
 
-    # Index: (graph, algorithm, window_pct, mode) -> row.
-    index = {}
-    for r in rows:
-        k = (r["graph"], r["algorithm"], r["window_pct"], r["mode"])
-        index[k] = r
-
-    # window_edges is a property of (graph, algo, window) and is only emitted
-    # by static; let temporal cells borrow it from the static row.
     def cell_window_edges(graph, algo, w, mode):
         cur = index.get((graph, algo, w, mode), {}).get("window_edges", "")
         if cur:
@@ -97,14 +100,13 @@ def pivot(in_path: str, summary_path: str, breakdown_path: str) -> None:
             return index.get((graph, algo, w, "static"), {}).get("window_edges", "")
         return ""
 
-    # ---- Summary: row = graph, columns grouped algorithm -> window -> mode ----
     header = ["graph", "num_edges"]
     for algo in algos:
         for w in windows:
             wl = label(w)
             header += [f"{algo}_{wl}_temporal", f"{algo}_{wl}_static"]
 
-    with open(summary_path, "w", newline="") as f:
+    with open(path, "w", newline="") as f:
         out = csv.writer(f)
         out.writerow(header)
         for graph in graphs:
@@ -131,6 +133,31 @@ def pivot(in_path: str, summary_path: str, breakdown_path: str) -> None:
                         we = cell_window_edges(graph, algo, w, mode)
                         row.append(format_cell(avg, we, ne))
             out.writerow(row)
+    return True
+
+
+def pivot(in_path: str, summary_ts_path: str, summary_iv_path: str,
+          breakdown_path: str) -> None:
+    with open(in_path, newline="") as f:
+        rows = list(csv.DictReader(f))
+
+    if not rows:
+        sys.exit(f"error: input CSV is empty: {in_path}")
+
+    algos = list(OrderedDict.fromkeys(r["algorithm"] for r in rows))
+
+    index = {}
+    for r in rows:
+        k = (r["graph"], r["algorithm"], r["window_pct"], r["mode"])
+        index[k] = r
+
+    rows_ts = [r for r in rows if is_range_window(r["window_pct"])]
+    rows_iv = [r for r in rows if not is_range_window(r["window_pct"])]
+
+    wrote_ts = _write_summary(summary_ts_path, rows_ts, index, algos)
+    wrote_iv = _write_summary(summary_iv_path, rows_iv, index, algos)
+    if not (wrote_ts or wrote_iv):
+        sys.exit(f"error: no summary rows produced from {in_path}")
 
     # ---- Breakdown: long-form, with window_edges filled in for temporal rows
     bh = ["graph", "algorithm", "mode", "window_pct"] + BREAKDOWN_COLS
@@ -150,23 +177,38 @@ def pivot(in_path: str, summary_path: str, breakdown_path: str) -> None:
                 vals.append(v)
             out.writerow(base + vals)
 
+    return wrote_ts, wrote_iv
+
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("input_csv", help="long-form benchmark CSV")
-    ap.add_argument("--summary", help="output path for summary CSV "
-                                       "(default: <input>_summary.csv)")
+    ap.add_argument("--summary-timestamp",
+                    help="output path for timestamp-graph summary "
+                         "(default: <input>_summary_timestamp.csv)")
+    ap.add_argument("--summary-interval",
+                    help="output path for interval-graph summary "
+                         "(default: <input>_summary_interval.csv)")
     ap.add_argument("--breakdown", help="output path for breakdown CSV "
                                           "(default: <input>_breakdown.csv)")
     args = ap.parse_args()
 
     base, _ = os.path.splitext(args.input_csv)
-    summary_path = args.summary or f"{base}_summary.csv"
+    summary_ts_path = args.summary_timestamp or f"{base}_summary_timestamp.csv"
+    summary_iv_path = args.summary_interval or f"{base}_summary_interval.csv"
     breakdown_path = args.breakdown or f"{base}_breakdown.csv"
 
-    pivot(args.input_csv, summary_path, breakdown_path)
-    print(f"wrote {summary_path}")
+    wrote_ts, wrote_iv = pivot(args.input_csv, summary_ts_path,
+                               summary_iv_path, breakdown_path)
+    if wrote_ts:
+        print(f"wrote {summary_ts_path}")
+    else:
+        print(f"(no timestamp rows; {summary_ts_path} not written)")
+    if wrote_iv:
+        print(f"wrote {summary_iv_path}")
+    else:
+        print(f"(no interval rows; {summary_iv_path} not written)")
     print(f"wrote {breakdown_path}")
 
 
