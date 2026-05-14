@@ -7,13 +7,17 @@ The CSV produced by run_benchmarks.sh / run_sequential.sh, with columns:
     graph,algorithm,mode,window_pct,ts_start,ts_end,avg_time_s,
     extract_s,load_s,read_raw_s,build_edges_s,build_csr_s,
     sort_s,convert_s,build_tree_s,filter_s,offsets_s,flatten_s,
-    num_vertices,num_edges,window_edges,extra_info
+    num_vertices,num_edges,window_edges,extra_info,
+    unique_directed_edges,duplicate_edges
 
 `mode` is "temporal" (online) or "static" (pre-extracted).
 `window_pct` is e.g. "0-25pct" (range query, timestamp graph) or "10pct"
 (single-point query, interval graph).
-`window_edges` is the count of edges matching the time predicate; emitted by
-the static benchmarks and reused for the matching temporal row in the pivot.
+`window_edges` is the count of edges matching the time predicate;
+`unique_directed_edges` is the number of distinct (u, v) directed pairs in
+that window, and `duplicate_edges = window_edges - unique_directed_edges`.
+All three are emitted by the static benchmarks (via EmitQueryInfo on the
+extracted CSR) and reused for the matching temporal row in the pivot.
 
 Outputs
 -------
@@ -24,8 +28,15 @@ Outputs
     columns stay tight.
     Schema (per file):
         graph, num_edges,
-        <algo>_<w>_temporal, <algo>_<w>_static    (one pair per (algo, w))
-    Cell value: "<avg_time_s> (<window_edges>/<num_edges>)".
+        <w>_window_edges, <w>_window_unique_directed, <w>_window_duplicate
+                                                  (one triple per window),
+        <algo>_<w>_<mode>, <algo>_<w>_<mode>_reached
+                                                  (per (algo, w, mode))
+    Timing cells hold just <avg_time_s>; window_edges and the duplicate-
+    edge counts have their own columns per window since they depend on
+    (graph, window) only, not on algo/mode. The _reached column carries
+    BFS visited-count (extra_info) — for non-BFS algorithms it is filled
+    with "NA" since the metric doesn't apply.
 
 <input>_breakdown.csv:
     Long-form, one row per (graph, algorithm, mode, window_pct), with all
@@ -45,6 +56,7 @@ BREAKDOWN_COLS = [
     "sort_s", "convert_s", "build_tree_s",
     "extract_s", "filter_s", "offsets_s", "flatten_s",
     "num_vertices", "num_edges", "window_edges", "extra_info",
+    "unique_directed_edges", "duplicate_edges",
 ]
 
 
@@ -70,15 +82,6 @@ def parse_float(s):
         return None
 
 
-def format_cell(avg_time: str, window_edges: str, num_edges: str) -> str:
-    """Render a summary cell as '<time> (<window_edges>/<total>)'."""
-    if avg_time in ("", "FAILED", "N/A"):
-        return avg_time or ""
-    we = window_edges if window_edges not in (None, "") else "?"
-    ne = num_edges if num_edges not in (None, "") else "?"
-    return f"{avg_time} ({we}/{ne})"
-
-
 def _write_summary(path, rows, index, algos):
     """Write one summary file from a subset of rows.
 
@@ -92,46 +95,60 @@ def _write_summary(path, rows, index, algos):
     windows = list(OrderedDict.fromkeys(r["window_pct"] for r in rows))
     graphs = list(OrderedDict.fromkeys(r["graph"] for r in rows))
 
-    def cell_window_edges(graph, algo, w, mode):
-        cur = index.get((graph, algo, w, mode), {}).get("window_edges", "")
-        if cur:
-            return cur
-        if mode == "temporal":
-            return index.get((graph, algo, w, "static"), {}).get("window_edges", "")
+    def graph_window_col(graph, w, col):
+        # window_edges / unique_directed_edges / duplicate_edges depend on
+        # (graph, w) only — same value across algo/mode. Static rows emit
+        # them via EmitQueryInfo; temporal rows do not, so look at static
+        # first and fall back to temporal if needed.
+        for mode in ("static", "temporal"):
+            for algo in algos:
+                v = index.get((graph, algo, w, mode), {}).get(col, "")
+                if v:
+                    return v
         return ""
 
     header = ["graph", "num_edges"]
+    for w in windows:
+        wl = label(w)
+        header += [f"{wl}_window_edges",
+                   f"{wl}_window_unique_directed",
+                   f"{wl}_window_duplicate"]
     for algo in algos:
         for w in windows:
             wl = label(w)
-            header += [f"{algo}_{wl}_temporal", f"{algo}_{wl}_static"]
+            for mode in ("temporal", "static"):
+                header += [f"{algo}_{wl}_{mode}", f"{algo}_{wl}_{mode}_reached"]
+
+    # Pull a per-graph value from any row that has it filled in.
+    def graph_constant(graph, col):
+        for algo in algos:
+            for w in windows:
+                for mode in ("temporal", "static"):
+                    r = index.get((graph, algo, w, mode))
+                    if r and r.get(col):
+                        return r[col]
+        return ""
 
     with open(path, "w", newline="") as f:
         out = csv.writer(f)
         out.writerow(header)
         for graph in graphs:
-            # num_edges is constant for a given graph; pull it from any row.
-            ne = ""
-            for algo in algos:
-                for w in windows:
-                    for mode in ("temporal", "static"):
-                        r = index.get((graph, algo, w, mode))
-                        if r and r.get("num_edges"):
-                            ne = r["num_edges"]
-                            break
-                    if ne:
-                        break
-                if ne:
-                    break
+            ne = graph_constant(graph, "num_edges")
 
             row = [graph, ne]
+            for w in windows:
+                row.append(graph_window_col(graph, w, "window_edges"))
+                row.append(graph_window_col(graph, w, "unique_directed_edges"))
+                row.append(graph_window_col(graph, w, "duplicate_edges"))
             for algo in algos:
                 for w in windows:
                     for mode in ("temporal", "static"):
                         r = index.get((graph, algo, w, mode), {})
-                        avg = r.get("avg_time_s", "")
-                        we = cell_window_edges(graph, algo, w, mode)
-                        row.append(format_cell(avg, we, ne))
+                        row.append(r.get("avg_time_s", ""))
+                        if algo == "bfs":
+                            row.append(r.get("extra_info", ""))
+                        else:
+                            row.append("NA")
             out.writerow(row)
     return True
 
@@ -167,13 +184,19 @@ def pivot(in_path: str, summary_ts_path: str, summary_iv_path: str,
         for r in rows:
             base = [r["graph"], r["algorithm"], r["mode"], r["window_pct"]]
             vals = []
+            # window_edges / unique_directed_edges / duplicate_edges only
+            # come from static rows; copy them to the matching temporal
+            # row so per-row analysis is symmetric.
+            per_window_cols = {"window_edges",
+                               "unique_directed_edges",
+                               "duplicate_edges"}
             for c in BREAKDOWN_COLS:
                 v = r.get(c, "")
-                if c == "window_edges" and not v and r["mode"] == "temporal":
+                if c in per_window_cols and not v and r["mode"] == "temporal":
                     v = index.get(
                         (r["graph"], r["algorithm"], r["window_pct"], "static"),
                         {},
-                    ).get("window_edges", "")
+                    ).get(c, "")
                 vals.append(v)
             out.writerow(base + vals)
 

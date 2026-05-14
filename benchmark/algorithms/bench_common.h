@@ -183,6 +183,60 @@ inline std::vector<TimeWindow> GetTimeWindowsFromFlags() {
 
   return windows;
 }
+// --------------- Edge multiplicity / duplicate-edge stats ---------------
+//
+// Counts how many (u, v) directed pairs collapse on a multigraph. For each
+// final edge list (after any bidirectional doubling) we sort canonical
+// keys = (u << 32) | v and count adjacent equals.
+//
+//   total_edges          : edges.size()
+//   unique_directed_edges: distinct (u, v) pairs in `edges`
+//   duplicate_edges      : total_edges - unique_directed_edges
+//
+// Use this to spot multi-edge–heavy datasets (e.g. nyc_yellow_taxi) where
+// BFS visits very few vertices but spends a lot of time chasing parallel
+// edges between the same vertex pair.
+struct EdgeDupStats {
+  size_t total_edges;
+  size_t unique_directed_edges;
+  size_t duplicate_edges;
+  double stats_s;
+};
+
+template <class EdgeSeq>
+inline EdgeDupStats ComputeEdgeDupStats(const EdgeSeq& edges) {
+  auto t0 = Clock::now();
+  size_t total = edges.size();
+  if (total == 0) {
+    auto t1 = Clock::now();
+    return {0, 0, 0, SecondsSince(t0, t1)};
+  }
+  auto keys = parlay::tabulate(total, [&](size_t i) -> uint64_t {
+    uint64_t u = (uint64_t)edges[i].u;
+    uint64_t v = (uint64_t)edges[i].v;
+    return (u << 32) | v;
+  });
+  parlay::integer_sort_inplace(keys, [](uint64_t k) { return k; });
+  auto is_first = parlay::tabulate(total, [&](size_t i) -> size_t {
+    return (i == 0 || keys[i] != keys[i - 1]) ? 1 : 0;
+  });
+  size_t unique_dir = parlay::reduce(is_first);
+  auto t1 = Clock::now();
+  return {total, unique_dir, total - unique_dir, SecondsSince(t0, t1)};
+}
+
+template <class EdgeSeq>
+inline EdgeDupStats EmitEdgeDupStats(const std::string& kind,
+                                     const EdgeSeq& edges) {
+  auto s = ComputeEdgeDupStats(edges);
+  std::cout << "[graph_stats] kind=" << kind
+            << " total_edges=" << s.total_edges
+            << " unique_directed_edges=" << s.unique_directed_edges
+            << " duplicate_edges=" << s.duplicate_edges
+            << " stats_s=" << s.stats_s << "\n";
+  return s;
+}
+
 // --------------- Predicate builder ---------------
 
 inline std::vector<Pred> MakeWindowPredicates(Timestamp ts_start,

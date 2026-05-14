@@ -74,7 +74,7 @@ void RunTimestampStaticKCoreHBBenchmark(const TGraph& G,int32_t ts_start, int32_
     auto preds = MakeWindowPredicates(ts_start, ts_end);
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
     StaticGraph SG = std::move(eg);
-    std::cout << "[query_info] window_edges=" << SG.num_edges() << "\n";
+    EmitQueryInfo(SG);
 
     std::cout << "[static_kcore_hb] ts_window=[" << ts_start << ","
               << ts_end << "]"
@@ -111,7 +111,7 @@ void RunIntervalStaticKCoreHBBenchmark(const IvGraph& G,int32_t ts_start, int32_
     auto preds = MakeIntervalPredicates(ts_start, ts_end);
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
     StaticGraph SG = std::move(eg);
-    std::cout << "[query_info] window_edges=" << SG.num_edges() << "\n";
+    EmitQueryInfo(SG);
 
     std::cout << "[static_kcore_hb] ts_window=[" << ts_start << ","
               << ts_end << "]"
@@ -149,7 +149,7 @@ void RunTimestampStaticKCoreBenchmark(const TGraph& G,int32_t ts_start, int32_t 
     auto preds = MakeWindowPredicates(ts_start, ts_end);
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
     StaticGraph SG = std::move(eg);
-    std::cout << "[query_info] window_edges=" << SG.num_edges() << "\n";
+    EmitQueryInfo(SG);
 
     std::cout << "[static_kcore] ts_window=[" << ts_start << ","
               << ts_end << "]"
@@ -188,7 +188,7 @@ void RunIntervalStaticKCoreBenchmark(const IvGraph& G,int32_t ts_start, int32_t 
     auto preds = MakeIntervalPredicates(ts_start, ts_end);
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
     StaticGraph SG = std::move(eg);
-    std::cout << "[query_info] window_edges=" << SG.num_edges() << "\n";
+    EmitQueryInfo(SG);
 
     std::cout << "[static_kcore] ts_window=[" << ts_start << ","
               << ts_end << "]"

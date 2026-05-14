@@ -44,8 +44,5 @@ target_link_libraries(temporal_kcore gflags::gflags)
 add_executable(temporal_pagerank algorithms/temporal/temporal_pagerank.cpp)
 target_link_libraries(temporal_pagerank gflags::gflags)
 
-add_executable(temporal_sssp algorithms/temporal/temporal_sssp.cpp)
-target_link_libraries(temporal_sssp gflags::gflags)
-
 add_executable(run_benchmarks run_benchmarks.cpp)
 target_link_libraries(run_benchmarks gflags::gflags)

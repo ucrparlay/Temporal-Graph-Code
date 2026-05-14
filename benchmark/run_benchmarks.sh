@@ -16,12 +16,7 @@ echo "=== Building all targets ==="
 mkdir -p "$PROJECT_DIR/build"
 cd "$PROJECT_DIR/build"
 cmake .. -DCMAKE_BUILD_TYPE=Release
-cmake --build . -j"$(nproc)" --target \
-    ts_range \
-    temporal_bfs temporal_kcore_hb \
-    static_bfs static_kcore_hb
-    # temporal_pagerank temporal_cc \
-    # static_pagerank static_cc
+cmake --build . -j"$(nproc)" --target ts_range run_benchmarks
 echo "=== Build complete ==="
 echo ""
 
@@ -89,19 +84,13 @@ fi
 shopt -u nullglob
 
 BUILD_DIR="$PROJECT_DIR/build/benchmark"
+BENCH_BIN="$BUILD_DIR/run_benchmarks"
+TS_RANGE_BIN="$BUILD_DIR/ts_range"
 
-# Online algorithms — same binaries handle both timestamp and interval modes,
-# switched by --graph_type at runtime (sources in algorithms/temporal/).
-# TEMPORAL_ONLINE_BIN=(temporal_bfs temporal_pagerank temporal_cc temporal_kcore_hb)
-# TEMPORAL_ONLINE_NAMES=(bfs pagerank cc kcore_hb)
-TEMPORAL_ONLINE_BIN=(temporal_bfs temporal_kcore_hb)
-TEMPORAL_ONLINE_NAMES=(bfs kcore_hb)
-
-# Static baseline algorithms (pre-extract then run)
-# STATIC_BIN=(static_bfs static_pagerank static_cc static_kcore_hb)
-# STATIC_NAMES=(bfs pagerank cc kcore_hb)
-STATIC_BIN=(static_bfs static_kcore_hb)
-STATIC_NAMES=(bfs kcore_hb)
+# Algorithms and modes to run per graph (run_benchmarks dispatches every
+# (algo × mode × window) cross product against a single in-memory graph).
+ALGOS=(bfs kcore_hb)
+MODES=(temporal static)
 
 # Timestamp graphs: range queries [ts_start, ts_end].
 # Each entry is "lo_pct,hi_pct" (of the [min_ts, max_ts] range).
@@ -124,7 +113,7 @@ WARMUP=${WARMUP:-1}
 # Comma-separated list of graph base names to skip entirely (matches "graph_name"
 # without the .bin suffix). Example: SKIP_GRAPHS=stackoverflow,wiki-talk
 SKIP_GRAPHS=${SKIP_GRAPHS:-""}
-# Comma-separated list of algorithm names to skip (matches ONLINE_NAMES / STATIC_NAMES).
+# Comma-separated list of algorithm names to skip (matches ALGOS).
 # Example: SKIP_ALGOS=kcore_hb
 SKIP_ALGOS=${SKIP_ALGOS:-""}
 # BFS multi-source config (static & temporal pick the SAME sources from this seed)
@@ -135,26 +124,24 @@ NUM_THREADS=${NUM_THREADS:-224}
 LOG_DIR=${LOG_DIR:-"$SCRIPT_DIR/results"}
 RUN_TAG=${RUN_TAG:-"$(date +%Y%m%d_%H%M%S)"}
 CSV_FILE=${CSV_FILE:-"${LOG_DIR}/benchmark_results_${RUN_TAG}.csv"}
-TS_RANGE_BIN="${BUILD_DIR}/ts_range"
+SECTIONS_DIR="${LOG_DIR}/sections_${RUN_TAG}"
 
-mkdir -p "$LOG_DIR"
+mkdir -p "$LOG_DIR" "$SECTIONS_DIR"
 
 export OMP_NUM_THREADS=$NUM_THREADS
 export PARLAY_NUM_THREADS=$NUM_THREADS
 
-# CSV header: mode is "temporal" or "static"
-# Load phases:
-#   timestamp: read_raw_s -> build_edges_s -> build_csr_s
-#   interval:  read_raw_s -> sort_s -> convert_s -> build_tree_s
-# Extract phases (static mode only): filter_s -> offsets_s -> flatten_s
-# Phases not applicable are left empty.
-echo "graph,algorithm,mode,window_pct,ts_start,ts_end,avg_time_s,extract_s,load_s,read_raw_s,build_edges_s,build_csr_s,sort_s,convert_s,build_tree_s,filter_s,offsets_s,flatten_s,num_vertices,num_edges,window_edges,extra_info" > "$CSV_FILE"
+# CSV header — same schema as before so csv_pivot.py still works.
+# Per-phase load/extract columns are kept as placeholders (bench_common.h
+# does not currently emit `[load_phase]` / `[extract_phase]` markers; the
+# columns stay empty unless those prints are added later).
+echo "graph,algorithm,mode,window_pct,ts_start,ts_end,avg_time_s,extract_s,load_s,read_raw_s,build_edges_s,build_csr_s,sort_s,convert_s,build_tree_s,filter_s,offsets_s,flatten_s,num_vertices,num_edges,window_edges,extra_info,unique_directed_edges,duplicate_edges" > "$CSV_FILE"
 
 echo "=== Temporal Graph Algorithm Benchmarks ==="
 echo "threads=$NUM_THREADS  rounds=$ROUNDS  warmup=$WARMUP"
 echo "bfs: num_sources=$BFS_NUM_SOURCES top=$BFS_TOP_SOURCES seed=$BFS_SOURCE_SEED"
 echo "windows: ${WINDOWS[*]}"
-echo "log_dir=$LOG_DIR  csv=$CSV_FILE"
+echo "log_dir=$LOG_DIR  csv=$CSV_FILE  sections=$SECTIONS_DIR"
 echo "timestamp graphs (${#TIMESTAMP_GRAPHS[@]}): ${TIMESTAMP_GRAPHS[*]:-<none>}"
 echo "interval  graphs (${#INTERVAL_GRAPHS[@]}): ${INTERVAL_GRAPHS[*]:-<none>}"
 [[ -n "$SKIP_GRAPHS" ]] && echo "skip graphs: $SKIP_GRAPHS"
@@ -168,213 +155,253 @@ in_csv_list() {
     [[ ",$list," == *",$needle,"* ]]
 }
 
-# ts_range binary
 if [[ ! -x "$TS_RANGE_BIN" ]]; then
     echo "ERROR: ts_range binary not found at $TS_RANGE_BIN"
-    echo "Build it: cd build && cmake .. && make ts_range"
+    exit 1
+fi
+if [[ ! -x "$BENCH_BIN" ]]; then
+    echo "ERROR: run_benchmarks binary not found at $BENCH_BIN"
     exit 1
 fi
 
-run_algo() {
-    local exe="$1" algo_name="$2" mode="$3" graph_name="$4" window_label="$5"
-    local ts_start="$6" ts_end="$7" n_vert="$8" n_edges="$9" input_path="${10}" graph_type="${11}" format="${12}" needs_sudo="${13}"
-    shift 13
-    local log_file="${LOG_DIR}/${graph_name}_${mode}_${algo_name}_${window_label}.log"
-
-    if [[ ! -x "$exe" ]]; then
-        echo "    [SKIP] $(basename "$exe"): binary not found"
-        return
-    fi
-
-    echo -n "    ${mode}/${algo_name} ... "
-
-    local args=(
-        --input="$input_path"
-        --format="$format"
-        --graph_type="$graph_type"
-        --ts_start="$ts_start"
-        --ts_end="$ts_end"
-        --rounds="$ROUNDS"
-        --warmup_rounds="$WARMUP"
-        --bidirectional=true
-    )
-
-    if [[ "$algo_name" == "bfs" ]]; then
-        # BFS: pick BFS_NUM_SOURCES sources deterministically from BFS_SOURCE_SEED,
-        # average over the BFS_TOP_SOURCES with the largest reached count.
-        # The same (seed, num) yields the SAME sources for static / temporal /
-        # interval binaries (they all use G.num_vertices() before extraction).
-        args+=(
-            --num_sources="$BFS_NUM_SOURCES"
-            --top_sources="$BFS_TOP_SOURCES"
-            --source_seed="$BFS_SOURCE_SEED"
-        )
-    fi
-    if [[ "$algo_name" == "pagerank" ]]; then
-        args+=(--max_iters=20)
-    fi
-
-    local cmd=("$exe" "${args[@]}")
-    if [[ "$needs_sudo" == "true" ]]; then
-        cmd=(sudo "${cmd[@]}")
-    fi
-
-    if "${cmd[@]}" > "$log_file" 2>&1; then
-        local avg_time load_s extract_s extra
-        local read_raw_s build_edges_s build_csr_s sort_s convert_s build_tree_s
-        local filter_s offsets_s flatten_s
-        local window_edges
-        avg_time=$(grep -oP 'avg_time_s=\K[0-9.e+-]+' "$log_file" | tail -1 || echo "N/A")
-        load_s=$(grep -oP 'load_s=\K[0-9.e+-]+' "$log_file" | head -1 || echo "N/A")
-        extract_s=$(grep -oP 'extract_s=\K[0-9.e+-]+' "$log_file" | tail -1 || echo "N/A")
-
-        # Per-phase load timings (printed by LoadTimestampGraph / LoadIntervalGraph)
-        read_raw_s=$(grep -oP '\[load_phase\] read_raw_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
-        build_edges_s=$(grep -oP '\[load_phase\] build_edges_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
-        build_csr_s=$(grep -oP '\[load_phase\] build_csr_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
-        sort_s=$(grep -oP '\[load_phase\] sort_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
-        convert_s=$(grep -oP '\[load_phase\] convert_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
-        build_tree_s=$(grep -oP '\[load_phase\] build_tree_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
-
-        # Per-phase extract timings (printed by ExtractStaticGraph; static mode only)
-        filter_s=$(grep -oP '\[extract_phase\] filter_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
-        offsets_s=$(grep -oP '\[extract_phase\] offsets_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
-        flatten_s=$(grep -oP '\[extract_phase\] flatten_s=\K[0-9.e+-]+' "$log_file" | head -1 || true)
-
-        # Edges matching the window predicate (printed by static benchmarks).
-        # Property of the (graph, window) pair, so temporal rows can borrow it
-        # from the matching static row in the pivot.
-        window_edges=$(grep -oP '\[query_info\] window_edges=\K[0-9]+' "$log_file" | head -1 || true)
-
-        extra=""
-        case "$algo_name" in
-            bfs)      extra=$(grep -oP 'reached=\K[0-9]+' "$log_file" | tail -1 || true) ;;
-            pagerank) extra=$(grep -oP 'converged_iters=\K[0-9]+' "$log_file" | tail -1 || true) ;;
-            cc)       extra=$(grep -oP 'components=\K[0-9]+' "$log_file" | tail -1 || true) ;;
-            kcore_hb) extra=$(grep -oP 'largest_core=\K[0-9]+' "$log_file" | tail -1 || true) ;;
-        esac
-
-        echo "avg=${avg_time}s  extract=${extract_s}s  ${extra:+($extra)}"
-        echo "$graph_name,$algo_name,$mode,$window_label,$ts_start,$ts_end,$avg_time,$extract_s,$load_s,$read_raw_s,$build_edges_s,$build_csr_s,$sort_s,$convert_s,$build_tree_s,$filter_s,$offsets_s,$flatten_s,$n_vert,$n_edges,$window_edges,$extra" >> "$CSV_FILE"
-    else
-        echo "FAILED (see $log_file)"
-        echo "$graph_name,$algo_name,$mode,$window_label,$ts_start,$ts_end,FAILED,,,,,,,,,,,,,,," >> "$CSV_FILE"
-    fi
+# Join an array with a delimiter. Usage: join_by , "${arr[@]}"
+join_by() {
+    local IFS="$1"; shift; echo "$*"
 }
 
-run_dataset_group() {
-    local base_dir="$1" graph_type="$2" needs_sudo="$3" online_bin_name="$4" online_names_name="$5"
-    shift 5
-    local graphs=("$@")
-    local -n ONLINE_BIN="$online_bin_name"
-    local -n ONLINE_NAMES="$online_names_name"
+# Pull a metric out of a per-section log file. $1=section file, $2=regex,
+# $3=which match (head|tail).
+pull() {
+    local file="$1" pat="$2" pick="${3:-tail}"
+    if [[ ! -f "$file" ]]; then echo ""; return; fi
+    grep -oP "$pat" "$file" | "${pick}" -1 || true
+}
 
-for graph in "${graphs[@]}"; do
-    graph_path="${base_dir}/${graph}"
-    graph_name="${graph%.bin}"
+# Emit one CSV row from a parsed section file.
+emit_section_row() {
+    local sec="$1" graph_name="$2" graph_type="$3" \
+          algo="$4" mode="$5" window_label="$6" ts_start="$7" ts_end="$8" \
+          n_vert="$9" n_edges="${10}" load_s="${11}"
+
+    local avg_time extract_s window_edges window_unique_dir window_dup extra
+    avg_time=$(pull "$sec" 'avg_time_s=\K[0-9.eE+-]+' tail)
+    [[ -z "$avg_time" ]] && avg_time="N/A"
+    extract_s=$(pull "$sec" 'extract_s=\K[0-9.eE+-]+' tail)
+    # Per-window edge stats; only emitted by static sections (where
+    # ExtractStaticGraph runs and EmitQueryInfo prints them). For
+    # temporal sections these stay empty and csv_pivot.py copies them
+    # from the matching static row.
+    window_edges=$(pull "$sec" 'window_edges=\K[0-9]+' head)
+    window_unique_dir=$(pull "$sec" 'window_unique_directed=\K[0-9]+' head)
+    window_dup=$(pull "$sec" 'window_duplicate=\K[0-9]+' head)
+
+    extra=""
+    case "$algo" in
+        bfs)      extra=$(pull "$sec" 'reached=\K[0-9]+' tail) ;;
+        pagerank) extra=$(pull "$sec" 'converged_iters=\K[0-9]+' tail) ;;
+        cc)       extra=$(pull "$sec" 'components=\K[0-9]+' tail) ;;
+        kcore_hb) extra=$(pull "$sec" 'largest_core=\K[0-9]+' tail) ;;
+    esac
+
+    echo "$graph_name,$algo,$mode,$window_label,$ts_start,$ts_end,$avg_time,$extract_s,$load_s,,,,,,,,,,$n_vert,$n_edges,$window_edges,$extra,$window_unique_dir,$window_dup" >> "$CSV_FILE"
+}
+
+# Emit a FAILED-row placeholder when no section file exists for a config.
+emit_failed_row() {
+    local graph_name="$1" algo="$2" mode="$3" window_label="$4" \
+          ts_start="$5" ts_end="$6" n_vert="$7" n_edges="$8" load_s="$9"
+    echo "$graph_name,$algo,$mode,$window_label,$ts_start,$ts_end,FAILED,,$load_s,,,,,,,,,,$n_vert,$n_edges,,,," >> "$CSV_FILE"
+}
+
+run_one_graph() {
+    local base_dir="$1" graph_type="$2" needs_sudo="$3" graph="$4"
+    local graph_path="${base_dir}/${graph}"
+    local graph_name="${graph%.bin}"
 
     if in_csv_list "$graph_name" "$SKIP_GRAPHS"; then
         echo "[SKIP graph] $graph_name (in SKIP_GRAPHS)"
-        continue
+        return
     fi
 
     if [[ "$needs_sudo" == "true" ]]; then
         if ! sudo test -f "$graph_path"; then
-            echo "[SKIP] $graph_path not found"
-            continue
+            echo "[SKIP] $graph_path not found"; return
         fi
     elif [[ ! -f "$graph_path" ]]; then
-        echo "[SKIP] $graph_path not found"
-        continue
+        echo "[SKIP] $graph_path not found"; return
     fi
 
     echo "=========================================="
-    echo "Graph: $graph_name"
+    echo "Graph: $graph_name ($graph_type)"
     echo "=========================================="
 
+    local ts_info n_vert n_edges min_ts max_ts ts_span
     if [[ "$needs_sudo" == "true" ]]; then
         ts_info=$(sudo "$TS_RANGE_BIN" "$graph_path")
     else
         ts_info=$("$TS_RANGE_BIN" "$graph_path")
     fi
-    # ts_range stdout may include extra IO timing lines; the last line is the data.
     read -r n_vert n_edges min_ts max_ts < <(printf '%s\n' "$ts_info" | tail -n1)
     ts_span=$((max_ts - min_ts))
-
     echo "  n=$n_vert  edges=$n_edges  ts_range=[$min_ts, $max_ts]  span=$ts_span"
     echo "  graph_type=$graph_type  input=$graph_path"
-    echo ""
 
-    # Build the per-graph query list: range windows for timestamp graphs,
-    # single-timestamp snapshots for interval graphs.
-    local -a query_labels=() query_starts=() query_ends=()
+    # Build per-graph window list.
+    local labels=() starts=() ends=()
     if [[ "$graph_type" == "interval" ]]; then
         for pct in "${INTERVAL_QUERY_PCTS[@]}"; do
-            if [[ "$ts_span" -eq 0 ]]; then
-                ts_q=$min_ts
-            else
-                ts_q=$(( min_ts + ts_span * pct / 100 ))
-            fi
-            query_labels+=("${pct}pct")
-            query_starts+=("$ts_q")
-            query_ends+=("$ts_q")
+            local q
+            if [[ "$ts_span" -eq 0 ]]; then q=$min_ts
+            else q=$(( min_ts + ts_span * pct / 100 )); fi
+            labels+=("${pct}pct"); starts+=("$q"); ends+=("$q")
         done
     else
         for window in "${WINDOWS[@]}"; do
             IFS=',' read -r lo_pct hi_pct <<< "$window"
-            if [[ "$ts_span" -eq 0 ]]; then
-                ts_s=$min_ts
-                ts_e=$max_ts
+            local s e
+            if [[ "$ts_span" -eq 0 ]]; then s=$min_ts; e=$max_ts
             else
-                ts_s=$(( min_ts + ts_span * lo_pct / 100 ))
-                ts_e=$(( min_ts + ts_span * hi_pct / 100 ))
+                s=$(( min_ts + ts_span * lo_pct / 100 ))
+                e=$(( min_ts + ts_span * hi_pct / 100 ))
             fi
-            query_labels+=("${lo_pct}-${hi_pct}pct")
-            query_starts+=("$ts_s")
-            query_ends+=("$ts_e")
+            labels+=("${lo_pct}-${hi_pct}pct"); starts+=("$s"); ends+=("$e")
         done
     fi
 
-    for qi in "${!query_labels[@]}"; do
-        window_label="${query_labels[$qi]}"
-        ts_start="${query_starts[$qi]}"
-        ts_end="${query_ends[$qi]}"
-
-        if [[ "$ts_start" -eq "$ts_end" ]]; then
-            echo "  --- Query [$window_label] => ts=$ts_start (point) ---"
+    # Filter SKIP_ALGOS out of the algos list.
+    local effective_algos=()
+    local a
+    for a in "${ALGOS[@]}"; do
+        if in_csv_list "$a" "$SKIP_ALGOS"; then
+            echo "[SKIP algo] $a (in SKIP_ALGOS)"
         else
-            echo "  --- Window [$window_label] => ts=[$ts_start, $ts_end] ---"
+            effective_algos+=("$a")
         fi
-
-        # Run online versions
-        for i in "${!ONLINE_BIN[@]}"; do
-            if in_csv_list "${ONLINE_NAMES[$i]}" "$SKIP_ALGOS"; then
-                echo "    [SKIP algo] temporal/${ONLINE_NAMES[$i]} (in SKIP_ALGOS)"
-                continue
-            fi
-            run_algo "${BUILD_DIR}/${ONLINE_BIN[$i]}" "${ONLINE_NAMES[$i]}" "temporal" \
-                "$graph_name" "$window_label" "$ts_start" "$ts_end" "$n_vert" "$n_edges" \
-                "$graph_path" "$graph_type" "bin" "$needs_sudo"
-        done
-
-        # Run static (pre-extracted) versions
-        for i in "${!STATIC_BIN[@]}"; do
-            if in_csv_list "${STATIC_NAMES[$i]}" "$SKIP_ALGOS"; then
-                echo "    [SKIP algo] static/${STATIC_NAMES[$i]} (in SKIP_ALGOS)"
-                continue
-            fi
-            run_algo "${BUILD_DIR}/${STATIC_BIN[$i]}" "${STATIC_NAMES[$i]}" "static" \
-                "$graph_name" "$window_label" "$ts_start" "$ts_end" "$n_vert" "$n_edges" \
-                "$graph_path" "$graph_type" "bin" "$needs_sudo"
-        done
-
-        echo ""
     done
-done
+    if [[ ${#effective_algos[@]} -eq 0 ]]; then
+        echo "[SKIP graph] $graph_name: all algos filtered"
+        return
+    fi
+
+    local algos_csv modes_csv labels_csv starts_csv ends_csv
+    algos_csv=$(join_by , "${effective_algos[@]}")
+    modes_csv=$(join_by , "${MODES[@]}")
+    labels_csv=$(join_by , "${labels[@]}")
+    starts_csv=$(join_by , "${starts[@]}")
+    ends_csv=$(join_by , "${ends[@]}")
+
+    local combined_log="$LOG_DIR/${graph_name}_combined.log"
+    local sec_dir="$SECTIONS_DIR/$graph_name"
+    rm -rf "$sec_dir"; mkdir -p "$sec_dir"
+
+    echo "  windows: $labels_csv"
+    echo "  algos:   $algos_csv"
+    echo "  modes:   $modes_csv"
+    echo -n "  running run_benchmarks ... "
+
+    local cmd=(
+        "$BENCH_BIN"
+        --input="$graph_path"
+        --format=bin
+        --graph_type="$graph_type"
+        --graph_name="$graph_name"
+        --ts_start_seq="$starts_csv"
+        --ts_end_seq="$ends_csv"
+        --window_labels="$labels_csv"
+        --algos="$algos_csv"
+        --modes="$modes_csv"
+        --rounds="$ROUNDS"
+        --warmup_rounds="$WARMUP"
+        --bidirectional=true
+        --num_sources="$BFS_NUM_SOURCES"
+        --top_sources="$BFS_TOP_SOURCES"
+        --source_seed="$BFS_SOURCE_SEED"
+    )
+    if [[ "$needs_sudo" == "true" ]]; then cmd=(sudo "${cmd[@]}"); fi
+
+    local rc=0
+    "${cmd[@]}" > "$combined_log" 2>&1 || rc=$?
+    if [[ $rc -eq 0 ]]; then
+        echo "ok"
+    else
+        echo "FAILED (rc=$rc, see $combined_log)"
+    fi
+
+    # Pull the per-graph load_s from [graph_info].
+    local load_s
+    load_s=$(grep -oP '\[graph_info\][^\n]* load_s=\K[0-9.eE+-]+' "$combined_log" | tail -1 || true)
+
+    # Split combined log into per-section files.
+    awk -v outdir="$sec_dir" '
+        BEGIN { fname=""; n=0 }
+        /^\[bench_section_begin\]/ {
+            n++
+            fname = outdir "/section_" sprintf("%04d", n) ".log"
+            print > fname
+            next
+        }
+        /^\[bench_section_end\]/ {
+            if (fname != "") {
+                print > fname
+                close(fname)
+            }
+            fname=""
+            next
+        }
+        fname != "" { print > fname }
+    ' "$combined_log"
+
+    # Index section files by (algo, mode, window_label) so we can detect
+    # which configs actually completed.
+    declare -A sec_by_key
+    sec_by_key=()
+    local sec
+    for sec in "$sec_dir"/section_*.log; do
+        [[ -f "$sec" ]] || continue
+        local hdr s_algo s_mode s_wl
+        hdr=$(grep -m1 '^\[bench_section_begin\]' "$sec" || true)
+        [[ -z "$hdr" ]] && continue
+        s_algo=$(echo "$hdr" | grep -oP 'algo=\K[^ ]+' || echo "")
+        s_mode=$(echo "$hdr" | grep -oP 'mode=\K[^ ]+' || echo "")
+        s_wl=$(echo "$hdr"   | grep -oP 'window_label=\K[^ ]+' || echo "")
+        if [[ -n "$s_algo" && -n "$s_mode" && -n "$s_wl" ]]; then
+            sec_by_key["${s_algo}|${s_mode}|${s_wl}"]="$sec"
+        fi
+    done
+
+    # Emit one CSV row per (algo, mode, window) in the order the cpp
+    # ran them so the resulting CSV order is stable.
+    local i m
+    for ((i=0; i<${#labels[@]}; i++)); do
+        local wl="${labels[$i]}" s="${starts[$i]}" e="${ends[$i]}"
+        for a in "${effective_algos[@]}"; do
+            for m in "${MODES[@]}"; do
+                local key="${a}|${m}|${wl}"
+                local sec_file="${sec_by_key[$key]:-}"
+                if [[ -n "$sec_file" ]]; then
+                    emit_section_row "$sec_file" "$graph_name" "$graph_type" \
+                        "$a" "$m" "$wl" "$s" "$e" "$n_vert" "$n_edges" "$load_s"
+                else
+                    emit_failed_row "$graph_name" "$a" "$m" "$wl" \
+                        "$s" "$e" "$n_vert" "$n_edges" "$load_s"
+                fi
+            done
+        done
+    done
+    echo ""
 }
 
-run_dataset_group "$TIMESTAMP_BIN_DIR" "timestamp" "false" TEMPORAL_ONLINE_BIN TEMPORAL_ONLINE_NAMES "${TIMESTAMP_GRAPHS[@]}"
-run_dataset_group "$INTERVAL_BIN_DIR" "interval" "false" TEMPORAL_ONLINE_BIN TEMPORAL_ONLINE_NAMES "${INTERVAL_GRAPHS[@]}"
+run_dataset_group() {
+    local base_dir="$1" graph_type="$2" needs_sudo="$3"; shift 3
+    local graphs=("$@")
+    local g
+    for g in "${graphs[@]}"; do
+        run_one_graph "$base_dir" "$graph_type" "$needs_sudo" "$g"
+    done
+}
+
+run_dataset_group "$TIMESTAMP_BIN_DIR" "timestamp" "false" "${TIMESTAMP_GRAPHS[@]}"
+run_dataset_group "$INTERVAL_BIN_DIR"  "interval"  "false" "${INTERVAL_GRAPHS[@]}"
 
 echo "=== Done. Results in $CSV_FILE ==="
 
@@ -384,11 +411,3 @@ if [[ -f "$PIVOT_SCRIPT" ]]; then
     python3 "$PIVOT_SCRIPT" "$CSV_FILE" || \
         echo "WARNING: csv_pivot.py failed; long-form CSV is still at $CSV_FILE"
 fi
-
-# TODO: static on interval logics may be wrong
-# TODO: benchmark timing for different part
-# TODO: organize code, use a single main and multiple h (timestamp and interval unify to same files)
-
-# TODO: 读图一次就可以 然后build tree可以build很多次
-# TODO: BFS visited了多少个点 也要记一下
-# TODO:
