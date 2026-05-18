@@ -59,6 +59,9 @@ class TemporalPredicate<Timestamp, Edge> {
   Timestamp lhs() const { return lhs_; }
   Timestamp rhs() const { return rhs_; }
 
+  Timestamp lhs() const { return lhs_; }
+  Timestamp rhs() const { return rhs_; }
+
   bool Evaluate(const Edge& e) const {
     const Timestamp ts = e.temporal_info;
     switch (kind_) {
