@@ -89,7 +89,9 @@ TS_RANGE_BIN="$BUILD_DIR/ts_range"
 
 # Algorithms and modes to run per graph (run_benchmarks dispatches every
 # (algo × mode × window) cross product against a single in-memory graph).
-ALGOS=(bfs kcore_hb)
+# tcd/otcd are temporal-only and timestamp-graph-only; the cpp dispatcher
+# emits [bench_section_skip] for unsupported combinations.
+ALGOS=(bfs kcore_hb kcore_k tcd otcd)
 MODES=(temporal static)
 
 # Timestamp graphs: range queries [ts_start, ts_end].
@@ -120,6 +122,9 @@ SKIP_ALGOS=${SKIP_ALGOS:-""}
 BFS_NUM_SOURCES=${BFS_NUM_SOURCES:-7}
 BFS_TOP_SOURCES=${BFS_TOP_SOURCES:-5}
 BFS_SOURCE_SEED=${BFS_SOURCE_SEED:-42}
+# TCD/OTCD config
+TCD_K=${TCD_K:-10}
+TCD_SCOPE=${TCD_SCOPE:-single}  # single | sweep
 NUM_THREADS=${NUM_THREADS:-224}
 LOG_DIR=${LOG_DIR:-"$SCRIPT_DIR/results"}
 RUN_TAG=${RUN_TAG:-"$(date +%Y%m%d_%H%M%S)"}
@@ -140,6 +145,7 @@ echo "graph,algorithm,mode,window_pct,ts_start,ts_end,avg_time_s,extract_s,load_
 echo "=== Temporal Graph Algorithm Benchmarks ==="
 echo "threads=$NUM_THREADS  rounds=$ROUNDS  warmup=$WARMUP"
 echo "bfs: num_sources=$BFS_NUM_SOURCES top=$BFS_TOP_SOURCES seed=$BFS_SOURCE_SEED"
+echo "tcd: k=$TCD_K scope=$TCD_SCOPE"
 echo "windows: ${WINDOWS[*]}"
 echo "log_dir=$LOG_DIR  csv=$CSV_FILE  sections=$SECTIONS_DIR"
 echo "timestamp graphs (${#TIMESTAMP_GRAPHS[@]}): ${TIMESTAMP_GRAPHS[*]:-<none>}"
@@ -201,6 +207,8 @@ emit_section_row() {
         pagerank) extra=$(pull "$sec" 'converged_iters=\K[0-9]+' tail) ;;
         cc)       extra=$(pull "$sec" 'components=\K[0-9]+' tail) ;;
         kcore_hb) extra=$(pull "$sec" 'largest_core=\K[0-9]+' tail) ;;
+        kcore_k)  extra=$(pull "$sec" 'largest_core=\K[0-9]+' tail) ;;
+        tcd|otcd) extra=$(pull "$sec" 'largest_core=\K[0-9]+' tail) ;;
     esac
 
     echo "$graph_name,$algo,$mode,$window_label,$ts_start,$ts_end,$avg_time,$extract_s,$load_s,,,,,,,,,,$n_vert,$n_edges,$window_edges,$extra,$window_unique_dir,$window_dup" >> "$CSV_FILE"
@@ -316,6 +324,8 @@ run_one_graph() {
         --num_sources="$BFS_NUM_SOURCES"
         --top_sources="$BFS_TOP_SOURCES"
         --source_seed="$BFS_SOURCE_SEED"
+        --tcd_k="$TCD_K"
+        --tcd_scope="$TCD_SCOPE"
     )
     if [[ "$needs_sudo" == "true" ]]; then cmd=(sudo "${cmd[@]}"); fi
 

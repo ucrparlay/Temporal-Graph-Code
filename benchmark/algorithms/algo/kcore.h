@@ -9,6 +9,103 @@ struct KCoreResult {
   uintV largest_core;
 };
 
+// Result of computing the k-core for a *fixed* k (vs. full peeling that
+// finds the largest k). `kcore_size` is the number of vertices that survive
+// after repeatedly removing all vertices with degree < k.
+struct KCoreFixedResult {
+  uintV k;
+  uintV kcore_size;
+};
+
+// Iteratively peel all vertices with degree < K from the temporal-window
+// view of G. Uses the same parallel decrement / filter loop as TemporalKCore
+// so it's directly comparable for timing — just parameterized by a single k.
+template <class GraphT, class EdgeT, class PredT>
+KCoreFixedResult TemporalKCoreFixed(const GraphT& G,
+                                    const std::vector<PredT>& preds,
+                                    uintV K) {
+  uintV n = G.num_vertices();
+  VertexSet all = AllVertices(n);
+
+  auto adj = G.vertex_map(all, [&](uintV u) {
+    return G.get_edges(u, preds);
+  });
+  auto degrees = parlay::tabulate<int>(
+      n, [&](size_t u) { return (int)adj[u].size(); });
+
+  // active_set holds vertices that have not yet been peeled. We peel
+  // anyone with degree < K and decrement their neighbours' degrees;
+  // repeat until no more peels happen.
+  VertexSet active_set = AllVertices(n);
+
+  while (true) {
+    auto to_remove = parlay::filter(active_set, [&](uintV v) {
+      return degrees[v] < (int)K;
+    });
+    if (to_remove.empty()) break;
+
+    G.vertex_map(to_remove, [&](uintV v) {
+      degrees[v] = -1;
+      return 0;
+    });
+
+    auto edge_sets = G.vertex_map(
+        to_remove, [&](uintV u) -> const EdgeSet<EdgeT>& { return adj[u]; });
+    auto all_edges = parlay::flatten(edge_sets);
+
+    G.edge_map(all_edges, [&](const EdgeT& e) {
+      if (degrees[e.v] >= 0) {
+        __sync_fetch_and_add(&degrees[e.v], -1);
+      }
+      return 0;
+    });
+
+    active_set = parlay::filter(active_set, [&](uintV v) {
+      return degrees[v] >= 0;
+    });
+  }
+
+  return {K, (uintV)active_set.size()};
+}
+
+// Static-graph variant of TemporalKCoreFixed: same iterative peel loop on a
+// pre-extracted CSR. Useful for apples-to-apples comparison vs. the temporal
+// path (the temporal version pays for predicate filtering each iteration).
+inline KCoreFixedResult StaticKCoreFixed(const StaticGraph& SG, uintV K) {
+  uintV n = SG.num_vertices();
+  auto degrees = parlay::tabulate<int>(
+      n, [&](size_t u) { return (int)SG.degree((uintV)u); });
+  VertexSet active_set = AllVertices(n);
+
+  while (true) {
+    auto to_remove = parlay::filter(active_set, [&](uintV v) {
+      return degrees[v] < (int)K;
+    });
+    if (to_remove.empty()) break;
+
+    parlay::parallel_for(0, to_remove.size(), [&](size_t i) {
+      degrees[to_remove[i]] = -1;
+    });
+
+    parlay::parallel_for(0, to_remove.size(), [&](size_t i) {
+      uintV u = to_remove[i];
+      size_t deg = SG.degree(u);
+      const uintV* nbrs = SG.neighbors(u);
+      for (size_t j = 0; j < deg; j++) {
+        if (degrees[nbrs[j]] >= 0) {
+          __sync_fetch_and_add(&degrees[nbrs[j]], -1);
+        }
+      }
+    });
+
+    active_set = parlay::filter(active_set, [&](uintV v) {
+      return degrees[v] >= 0;
+    });
+  }
+
+  return {K, (uintV)active_set.size()};
+}
+
 template <class GraphT, class EdgeT, class PredT>
 KCoreResult TemporalKCore(const GraphT& G, const std::vector<PredT>& preds) {
   uintV n = G.num_vertices();

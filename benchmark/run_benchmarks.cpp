@@ -9,12 +9,13 @@
 
 #include "algorithms/test/test_bfs.h"
 #include "algorithms/test/test_kcore.h"
+#include "algorithms/test/test_tcd.h"
 
 DEFINE_string(graph_name, "graph",
               "logical name printed in section markers; defaults to 'graph'");
 DEFINE_string(algos, "bfs,kcore_hb",
               "comma-separated list of algorithms to run "
-              "(supported: bfs, kcore_hb)");
+              "(supported: bfs, kcore_hb, kcore_k, tcd, otcd)");
 DEFINE_string(modes, "temporal,static",
               "comma-separated list of modes to run "
               "(supported: temporal, static)");
@@ -42,6 +43,17 @@ static void RunTimestampSection(const TGraph& G, const std::string& algo,
     RunTimestampTemporalKCoreHBBenchmark(G, s, e);
   } else if (algo == "kcore_hb" && mode == "static") {
     RunTimestampStaticKCoreHBBenchmark(G, s, e);
+  } else if (algo == "tcd" && mode == "temporal") {
+    RunTimestampTemporalTCDBenchmark(G, s, e);
+  } else if (algo == "otcd" && mode == "temporal") {
+    RunTimestampTemporalOTCDBenchmark(G, s, e);
+  } else if ((algo == "tcd" || algo == "otcd") && mode == "static") {
+    std::cerr << "[bench_section_skip] " << algo
+              << " is temporal-only; skipping static mode\n";
+  } else if (algo == "kcore_k" && mode == "temporal") {
+    RunTimestampTemporalKCoreKBenchmark(G, s, e);
+  } else if (algo == "kcore_k" && mode == "static") {
+    RunTimestampStaticKCoreKBenchmark(G, s, e);
   } else {
     std::cerr << "[bench_section_skip] unsupported algo/mode for timestamp: "
               << algo << "/" << mode << "\n";
@@ -58,6 +70,13 @@ static void RunIntervalSection(const IvGraph& G, const std::string& algo,
     RunIntervalTemporalKCoreHBBenchmark(G, s, e);
   } else if (algo == "kcore_hb" && mode == "static") {
     RunIntervalStaticKCoreHBBenchmark(G, s, e);
+  } else if (algo == "tcd" || algo == "otcd") {
+    std::cerr << "[bench_section_skip] " << algo
+              << " is timestamp-only; skipping interval graph\n";
+  } else if (algo == "kcore_k" && mode == "temporal") {
+    RunIntervalTemporalKCoreKBenchmark(G, s, e);
+  } else if (algo == "kcore_k" && mode == "static") {
+    RunIntervalStaticKCoreKBenchmark(G, s, e);
   } else {
     std::cerr << "[bench_section_skip] unsupported algo/mode for interval: "
               << algo << "/" << mode << "\n";

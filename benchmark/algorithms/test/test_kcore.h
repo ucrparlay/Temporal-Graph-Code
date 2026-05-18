@@ -291,3 +291,4 @@ void RunIntervalTemporalKCoreBenchmark(const IvGraph& G,int32_t ts_start, int32_
     std::cout << "[temporal_kcore] avg_time_s=" << (total_time / FLAGS_rounds)
               << " largest_core=" << last_largest << "\n";
 }
+

@@ -46,10 +46,69 @@ class CSR {
   parlay::sequence<Edge> query(uintV u,
                                const std::vector<Predicate>& predicates) const {
     if (predicates.empty()) return GetEdges(u);
-    auto all_edges = GetEdges(u);
-    return parlay::filter(all_edges, [&](const Edge& e) {
-      return MatchAllPredicates(predicates, e);
-    });
+    if constexpr (std::is_same_v<TemporalType, Timestamp>) {
+      size_t lo = offset[u], hi = offset[u + 1];
+      std::vector<const Predicate*> remaining;
+      // First index in [l, r) with edges[i].temporal_info >= t.
+      auto lb = [&](size_t l, size_t r, Timestamp t) {
+        while (l < r) {
+          size_t m = l + (r - l) / 2;
+          if (edges[m].temporal_info < t) l = m + 1; else r = m;
+        }
+        return l;
+      };
+      // First index in [l, r) with edges[i].temporal_info > t.
+      auto ub = [&](size_t l, size_t r, Timestamp t) {
+        while (l < r) {
+          size_t m = l + (r - l) / 2;
+          if (!(t < edges[m].temporal_info)) l = m + 1; else r = m;
+        }
+        return l;
+      };
+      for (const auto& p : predicates) {
+        switch (p.kind()) {
+          case PredicateKind::kGreaterThan:
+            lo = ub(lo, hi, p.lhs()); break;
+          case PredicateKind::kGreaterThanOrEqual:
+            lo = lb(lo, hi, p.lhs()); break;
+          case PredicateKind::kLessThan:
+            hi = lb(lo, hi, p.lhs()); break;
+          case PredicateKind::kLessThanOrEqual:
+            hi = ub(lo, hi, p.lhs()); break;
+          case PredicateKind::kEqual: {
+            size_t nlo = lb(lo, hi, p.lhs());
+            hi = ub(nlo, hi, p.lhs());
+            lo = nlo;
+            break;
+          }
+          case PredicateKind::kBetween: {
+            lo = lb(lo, hi, p.lhs());
+            hi = ub(lo, hi, p.rhs());
+            break;
+          }
+          case PredicateKind::kCustom:
+            remaining.push_back(&p);
+            break;
+        }
+        if (lo >= hi) return {};
+      }
+      auto slice = edges.cut(lo, hi);
+      if (remaining.empty()) {
+        parlay::sequence<Edge> res(hi - lo);
+        parlay::copy(slice, res);
+        return res;
+      }
+      return parlay::filter(slice, [&](const Edge& e) {
+        for (const auto* p : remaining)
+          if (!p->Evaluate(e)) return false;
+        return true;
+      });
+    } else {
+      auto all_edges = GetEdges(u);
+      return parlay::filter(all_edges, [&](const Edge& e) {
+        return MatchAllPredicates(predicates, e);
+      });
+    }
   }
 
   size_t num_neighbors(uintV u, const std::vector<Predicate>& predicates) const {
