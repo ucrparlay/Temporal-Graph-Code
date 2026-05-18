@@ -43,7 +43,7 @@ class CSR {
   }
   parlay::sequence<Edge> get_edges(uintV u) const { return GetEdges(u); }
 
-  parlay::sequence<Edge> query(uintV u,
+/*  parlay::sequence<Edge> query(uintV u,
                                const std::vector<Predicate>& predicates) const {
     if (predicates.empty()) return GetEdges(u);
     auto all_edges = GetEdges(u);
@@ -51,8 +51,73 @@ class CSR {
       return MatchAllPredicates(predicates, e);
     });
   }
+    */
+
+    parlay::sequence<Edge> query(uintV u,
+                               const std::vector<Predicate>& predicates) const {
+    if (predicates.empty()) return GetEdges(u);
+
+    if constexpr (std::is_same_v<TemporalType, Timestamp>) {
+      if (predicates.size() == 1 &&
+          predicates[0].kind() == PredicateKind::kBetween) {
+        const Timestamp l = predicates[0].lhs();
+        const Timestamp r = predicates[0].rhs();
+
+        const size_t begin = offset[u];
+        const size_t end = offset[u + 1];
+
+        auto first = edges.begin() + begin;
+        auto last = edges.begin() + end;
+
+        auto lo = std::lower_bound(
+            first, last, l,
+            [](const Edge& e, const Timestamp& t) {
+              return e.temporal_info < t;
+            });
+
+        auto hi = std::upper_bound(
+            lo, last, r,
+            [](const Timestamp& t, const Edge& e) {
+              return t < e.temporal_info;
+            });
+
+        return parlay::tabulate(static_cast<size_t>(hi - lo),
+                                [lo](size_t i) { return lo[i]; });
+      }
+    }
+
+    auto all_edges = GetEdges(u);
+    return parlay::filter(all_edges, [&](const Edge& e) {
+      return MatchAllPredicates(predicates, e);
+    });
+  }
 
   size_t num_neighbors(uintV u, const std::vector<Predicate>& predicates) const {
+    if constexpr (std::is_same_v<TemporalType, Timestamp>) {
+      if (predicates.size() == 1 &&
+          predicates[0].kind() == PredicateKind::kBetween) {
+        const Timestamp l = predicates[0].lhs();
+        const Timestamp r = predicates[0].rhs();
+
+        auto first = edges.begin() + offset[u];
+        auto last = edges.begin() + offset[u + 1];
+
+        auto lo = std::lower_bound(
+            first, last, l,
+            [](const Edge& e, const Timestamp& t) {
+              return e.temporal_info < t;
+            });
+
+        auto hi = std::upper_bound(
+            lo, last, r,
+            [](const Timestamp& t, const Edge& e) {
+              return t < e.temporal_info;
+            });
+
+        return static_cast<size_t>(hi - lo);
+      }
+    }
+
     return query(u, predicates).size();
   }
 
