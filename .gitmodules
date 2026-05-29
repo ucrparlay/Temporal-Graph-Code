@@ -13,3 +13,9 @@
 [submodule "third_party/AM-tree"]
 	path = third_party/AM-tree
 	url = git@github.com:ucrparlay/AM-tree.git
+[submodule "baselines/KTFC"]
+	path = baselines/KTFC
+	url = https://github.com/graphlab-whu/KTFC.git
+[submodule "baselines/MCTS-Project"]
+	path = baselines/MCTS-Project
+	url = https://github.com/graphlab-whu/MCTS-Project.git
