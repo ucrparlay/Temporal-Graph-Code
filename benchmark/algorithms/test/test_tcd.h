@@ -13,10 +13,13 @@
 // run_benchmarks.cpp will print a [bench_section_skip] line for any
 // (interval) or (static-mode) combination.
 //
+// Currently the benchmark runs only the single-window decomposition
+// (one Decomp per round on the full query window). The sweep mode that
+// enumerates every subinterval is still implemented in tcd.h but is
+// not wired into the benchmark.
+//
 // Flags:
 //   --tcd_k=N         k-value passed to Decomp; default 10
-//   --tcd_scope=...   "single" (default; one Decomp on the full window) or
-//                     "sweep" (enumerate every subinterval [ts, te])
 
 #include <string>
 
@@ -25,29 +28,16 @@
 
 DEFINE_int32(tcd_k, 10,
              "k-value for the temporal k-core decomposition (TCD/OTCD)");
-DEFINE_string(tcd_scope, "single",
-              "TCD/OTCD scope: 'single' = one decomposition on the full "
-              "window, 'sweep' = enumerate all subintervals (original paper)");
 
 namespace tcd_internal {
-
-inline bool ScopeIsSweep() {
-  return FLAGS_tcd_scope == "sweep";
-}
 
 inline void EmitConfig(const std::string& tag, int32_t ts_start, int32_t ts_end,
                        const tcd::TCDEngine& eng) {
   std::cout << tag << " ts_window=[" << ts_start << "," << ts_end << "]"
             << " k=" << FLAGS_tcd_k
-            << " scope=" << FLAGS_tcd_scope
             << " window_arcs=" << eng.num_window_arcs()
             << " rounds=" << FLAGS_rounds
             << " graph_type=timestamp\n";
-}
-
-template <class Fn>
-inline tcd::TCDResult RunOneRound(Fn&& fn) {
-  return fn();
 }
 
 }  // namespace tcd_internal
@@ -55,75 +45,60 @@ inline tcd::TCDResult RunOneRound(Fn&& fn) {
 inline void RunTimestampTemporalTCDBenchmark(const TGraph& G,
                                              int32_t ts_start,
                                              int32_t ts_end) {
-  const bool sweep = tcd_internal::ScopeIsSweep();
   const int k = FLAGS_tcd_k;
 
   // The engine extracts edges once; each round just resets the TEL.
   tcd::TCDEngine eng(G, ts_start, ts_end);
   tcd_internal::EmitConfig("[tcd]", ts_start, ts_end, eng);
 
-  auto run_once = [&]() {
-    return sweep ? eng.RunSweepTCD(k) : eng.RunSingle(k);
-  };
-
-  RunWarmup("[tcd]", [&]() { return run_once(); });
+  RunWarmup("[tcd]", [&]() { return eng.RunSingle(k); });
 
   double total_time = 0.0;
   tcd::TCDResult last{};
   for (uint32_t r = 0; r < FLAGS_rounds; ++r) {
     auto t0 = Clock::now();
-    last = run_once();
+    last = eng.RunSingle(k);
     auto t1 = Clock::now();
     double elapsed = SecondsSince(t0, t1);
     total_time += elapsed;
     std::cout << "[tcd] round=" << r
               << " largest_core=" << last.largest_core
-              << " cells_accessed=" << last.cells_accessed
               << " time_s=" << elapsed << "\n";
   }
   double avg = (FLAGS_rounds > 0) ? (total_time / FLAGS_rounds) : 0.0;
   std::cout << "[tcd] avg_time_s=" << avg
-            << " largest_core=" << last.largest_core
-            << " cells_accessed=" << last.cells_accessed << "\n";
+            << " largest_core=" << last.largest_core << "\n";
 }
 
+// Without sweep, OTCD's pruning machinery is inert and the call collapses
+// to the same RunSingle(k) as TCD. Kept as a separate benchmark entry so
+// the algos= list and CSV schema stay stable; once sweep is wired back in,
+// this is where the OTCD-specific counters show up again.
 inline void RunTimestampTemporalOTCDBenchmark(const TGraph& G,
                                               int32_t ts_start,
                                               int32_t ts_end) {
-  const bool sweep = tcd_internal::ScopeIsSweep();
   const int k = FLAGS_tcd_k;
 
   tcd::TCDEngine eng(G, ts_start, ts_end);
   tcd_internal::EmitConfig("[otcd]", ts_start, ts_end, eng);
 
-  auto run_once = [&]() {
-    // In single scope OTCD == TCD (both call Decomp once).
-    return sweep ? eng.RunSweepOTCD(k) : eng.RunSingle(k);
-  };
-
-  RunWarmup("[otcd]", [&]() { return run_once(); });
+  RunWarmup("[otcd]", [&]() { return eng.RunSingle(k); });
 
   double total_time = 0.0;
   tcd::TCDResult last{};
   for (uint32_t r = 0; r < FLAGS_rounds; ++r) {
     auto t0 = Clock::now();
-    last = run_once();
+    last = eng.RunSingle(k);
     auto t1 = Clock::now();
     double elapsed = SecondsSince(t0, t1);
     total_time += elapsed;
     std::cout << "[otcd] round=" << r
               << " largest_core=" << last.largest_core
-              << " cells_accessed=" << last.cells_accessed
-              << " sqz=" << last.sqz << " rlc=" << last.rlc
-              << " tag=" << last.tag
-              << " por=" << last.por << " pou=" << last.pou
-              << " pol=" << last.pol
               << " time_s=" << elapsed << "\n";
   }
   double avg = (FLAGS_rounds > 0) ? (total_time / FLAGS_rounds) : 0.0;
   std::cout << "[otcd] avg_time_s=" << avg
-            << " largest_core=" << last.largest_core
-            << " cells_accessed=" << last.cells_accessed << "\n";
+            << " largest_core=" << last.largest_core << "\n";
 }
 
 // ------------------- Fixed-k k-core (k-subgraph) -------------------------

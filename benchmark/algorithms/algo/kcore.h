@@ -20,6 +20,12 @@ struct KCoreFixedResult {
 // Iteratively peel all vertices with degree < K from the temporal-window
 // view of G. Uses the same parallel decrement / filter loop as TemporalKCore
 // so it's directly comparable for timing — just parameterized by a single k.
+//
+// Simple-graph k-core: per-vertex neighbour lists are deduplicated so each
+// (u,v) pair contributes 1 to the degree even when the temporal window
+// contains multiple edges between u and v at different timestamps. Without
+// the dedup, the multigraph degrees inflate cores arbitrarily (especially
+// on social/transaction graphs with repeated interactions).
 template <class GraphT, class EdgeT, class PredT>
 KCoreFixedResult TemporalKCoreFixed(const GraphT& G,
                                     const std::vector<PredT>& preds,
@@ -27,11 +33,18 @@ KCoreFixedResult TemporalKCoreFixed(const GraphT& G,
   uintV n = G.num_vertices();
   VertexSet all = AllVertices(n);
 
-  auto adj = G.vertex_map(all, [&](uintV u) {
-    return G.get_edges(u, preds);
+  auto neighbors = parlay::tabulate<parlay::sequence<uintV>>(n, [&](size_t u) {
+    auto edges = G.get_edges((uintV)u, preds);
+    parlay::sequence<uintV> nbrs;
+    nbrs.reserve(edges.size());
+    for (const auto& e : edges) nbrs.push_back(e.v);
+    std::sort(nbrs.begin(), nbrs.end());
+    auto last = std::unique(nbrs.begin(), nbrs.end());
+    nbrs.resize(last - nbrs.begin());
+    return nbrs;
   });
   auto degrees = parlay::tabulate<int>(
-      n, [&](size_t u) { return (int)adj[u].size(); });
+      n, [&](size_t u) { return (int)neighbors[u].size(); });
 
   // active_set holds vertices that have not yet been peeled. We peel
   // anyone with degree < K and decrement their neighbours' degrees;
@@ -49,15 +62,15 @@ KCoreFixedResult TemporalKCoreFixed(const GraphT& G,
       return 0;
     });
 
-    auto edge_sets = G.vertex_map(
-        to_remove, [&](uintV u) -> const EdgeSet<EdgeT>& { return adj[u]; });
-    auto all_edges = parlay::flatten(edge_sets);
+    auto nbr_sets = G.vertex_map(
+        to_remove, [&](uintV u) -> const parlay::sequence<uintV>& { return neighbors[u]; });
+    auto all_nbrs = parlay::flatten(nbr_sets);
 
-    G.edge_map(all_edges, [&](const EdgeT& e) {
-      if (degrees[e.v] >= 0) {
-        __sync_fetch_and_add(&degrees[e.v], -1);
+    parlay::parallel_for(0, all_nbrs.size(), [&](size_t i) {
+      uintV v = all_nbrs[i];
+      if (degrees[v] >= 0) {
+        __sync_fetch_and_add(&degrees[v], -1);
       }
-      return 0;
     });
 
     active_set = parlay::filter(active_set, [&](uintV v) {
@@ -71,10 +84,27 @@ KCoreFixedResult TemporalKCoreFixed(const GraphT& G,
 // Static-graph variant of TemporalKCoreFixed: same iterative peel loop on a
 // pre-extracted CSR. Useful for apples-to-apples comparison vs. the temporal
 // path (the temporal version pays for predicate filtering each iteration).
+//
+// Same simple-graph dedup as the temporal version: even if the underlying
+// CSR carries multi-edges (ExtractStaticGraph does not deduplicate them),
+// each (u,v) pair contributes 1 to degree here.
 inline KCoreFixedResult StaticKCoreFixed(const StaticGraph& SG, uintV K) {
   uintV n = SG.num_vertices();
+
+  auto neighbors = parlay::tabulate<parlay::sequence<uintV>>(n, [&](size_t u) {
+    size_t deg = SG.degree((uintV)u);
+    const uintV* raw = SG.neighbors((uintV)u);
+    parlay::sequence<uintV> nbrs;
+    nbrs.reserve(deg);
+    for (size_t j = 0; j < deg; ++j) nbrs.push_back(raw[j]);
+    std::sort(nbrs.begin(), nbrs.end());
+    auto last = std::unique(nbrs.begin(), nbrs.end());
+    nbrs.resize(last - nbrs.begin());
+    return nbrs;
+  });
   auto degrees = parlay::tabulate<int>(
-      n, [&](size_t u) { return (int)SG.degree((uintV)u); });
+      n, [&](size_t u) { return (int)neighbors[u].size(); });
+
   VertexSet active_set = AllVertices(n);
 
   while (true) {
@@ -89,11 +119,10 @@ inline KCoreFixedResult StaticKCoreFixed(const StaticGraph& SG, uintV K) {
 
     parlay::parallel_for(0, to_remove.size(), [&](size_t i) {
       uintV u = to_remove[i];
-      size_t deg = SG.degree(u);
-      const uintV* nbrs = SG.neighbors(u);
-      for (size_t j = 0; j < deg; j++) {
-        if (degrees[nbrs[j]] >= 0) {
-          __sync_fetch_and_add(&degrees[nbrs[j]], -1);
+      const auto& nbrs = neighbors[u];
+      for (uintV v : nbrs) {
+        if (degrees[v] >= 0) {
+          __sync_fetch_and_add(&degrees[v], -1);
         }
       }
     });
@@ -111,11 +140,20 @@ KCoreResult TemporalKCore(const GraphT& G, const std::vector<PredT>& preds) {
   uintV n = G.num_vertices();
   VertexSet all = AllVertices(n);
 
-  auto adj = G.vertex_map(all, [&](uintV u) {
-    return G.get_edges(u, preds);
+  // Simple-graph k-core: dedup multi-edges per vertex (see TemporalKCoreFixed
+  // for the rationale).
+  auto neighbors = parlay::tabulate<parlay::sequence<uintV>>(n, [&](size_t u) {
+    auto edges = G.get_edges((uintV)u, preds);
+    parlay::sequence<uintV> nbrs;
+    nbrs.reserve(edges.size());
+    for (const auto& e : edges) nbrs.push_back(e.v);
+    std::sort(nbrs.begin(), nbrs.end());
+    auto last = std::unique(nbrs.begin(), nbrs.end());
+    nbrs.resize(last - nbrs.begin());
+    return nbrs;
   });
   auto degrees = parlay::tabulate<int>(
-      n, [&](size_t u) { return (int)adj[u].size(); });
+      n, [&](size_t u) { return (int)neighbors[u].size(); });
 
   auto core_numbers = parlay::sequence<uintV>(n, 0);
   VertexSet active_set = AllVertices(n);
@@ -141,16 +179,16 @@ KCoreResult TemporalKCore(const GraphT& G, const std::vector<PredT>& preds) {
         return 0;
       });
 
-      auto edge_sets = G.vertex_map(to_remove, [&](uintV u) -> const EdgeSet<EdgeT>& {
-        return adj[u];
+      auto nbr_sets = G.vertex_map(to_remove, [&](uintV u) -> const parlay::sequence<uintV>& {
+        return neighbors[u];
       });
-      auto all_edges = parlay::flatten(edge_sets);
+      auto all_nbrs = parlay::flatten(nbr_sets);
 
-      G.edge_map(all_edges, [&](const EdgeT& e) {
-        if (degrees[e.v] >= 0) {
-          __sync_fetch_and_add(&degrees[e.v], -1);
+      parlay::parallel_for(0, all_nbrs.size(), [&](size_t i) {
+        uintV v = all_nbrs[i];
+        if (degrees[v] >= 0) {
+          __sync_fetch_and_add(&degrees[v], -1);
         }
-        return 0;
       });
 
       active_set = parlay::filter(active_set, [&](uintV v) {
@@ -167,8 +205,20 @@ KCoreResult TemporalKCore(const GraphT& G, const std::vector<PredT>& preds) {
 KCoreResult StaticKCore(const StaticGraph& SG) {
   uintV n = SG.num_vertices();
 
+  // Simple-graph k-core: dedup multi-edges from the CSR per vertex.
+  auto neighbors = parlay::tabulate<parlay::sequence<uintV>>(n, [&](size_t u) {
+    size_t deg = SG.degree((uintV)u);
+    const uintV* raw = SG.neighbors((uintV)u);
+    parlay::sequence<uintV> nbrs;
+    nbrs.reserve(deg);
+    for (size_t j = 0; j < deg; ++j) nbrs.push_back(raw[j]);
+    std::sort(nbrs.begin(), nbrs.end());
+    auto last = std::unique(nbrs.begin(), nbrs.end());
+    nbrs.resize(last - nbrs.begin());
+    return nbrs;
+  });
   auto degrees = parlay::tabulate<int>(
-      n, [&](size_t u) { return (int)SG.degree((uintV)u); });
+      n, [&](size_t u) { return (int)neighbors[u].size(); });
 
   auto core_numbers = parlay::sequence<uintV>(n, 0);
   VertexSet active_set = AllVertices(n);
@@ -197,11 +247,10 @@ KCoreResult StaticKCore(const StaticGraph& SG) {
       // Decrement neighbors' degrees
       parlay::parallel_for(0, to_remove.size(), [&](size_t i) {
         uintV u = to_remove[i];
-        size_t deg = SG.degree(u);
-        const uintV* nbrs = SG.neighbors(u);
-        for (size_t j = 0; j < deg; j++) {
-          if (degrees[nbrs[j]] >= 0) {
-            __sync_fetch_and_add(&degrees[nbrs[j]], -1);
+        const auto& nbrs = neighbors[u];
+        for (uintV v : nbrs) {
+          if (degrees[v] >= 0) {
+            __sync_fetch_and_add(&degrees[v], -1);
           }
         }
       });
@@ -232,8 +281,21 @@ KCoreResult StaticKCoreHB(const StaticGraph& SG) {
   uintV n = SG.num_vertices();
   constexpr uintV NUM_BUCKETS = 16;
 
+  // Simple-graph k-core: dedup CSR neighbours per vertex so each (u,v) pair
+  // contributes 1 to degree.
+  auto neighbors = parlay::tabulate<parlay::sequence<uintV>>(n, [&](size_t u) {
+    size_t deg = SG.degree((uintV)u);
+    const uintV* raw = SG.neighbors((uintV)u);
+    parlay::sequence<uintV> nbrs;
+    nbrs.reserve(deg);
+    for (size_t j = 0; j < deg; ++j) nbrs.push_back(raw[j]);
+    std::sort(nbrs.begin(), nbrs.end());
+    auto last = std::unique(nbrs.begin(), nbrs.end());
+    nbrs.resize(last - nbrs.begin());
+    return nbrs;
+  });
   auto degrees = parlay::tabulate<uintV>(
-      n, [&](size_t u) { return (uintV)SG.degree(u); });
+      n, [&](size_t u) { return (uintV)neighbors[u].size(); });
   auto core_numbers = parlay::sequence<uintV>(n, 0);
   auto frontier = parlay::sequence<uintV>::uninitialized(n);
 
@@ -273,10 +335,8 @@ KCoreResult StaticKCoreHB(const StaticGraph& SG) {
           if (degrees[u] != k + i) return;  // stale entry — skip
           write_max(&max_core, k + i);
           core_numbers[u] = k + i;
-          size_t deg = SG.degree(u);
-          const uintV* nbrs = SG.neighbors(u);
-          for (size_t es = 0; es < deg; es++) {
-            uintV v = nbrs[es];
+          const auto& nbrs = neighbors[u];
+          for (uintV v : nbrs) {
             auto [old_deg, succeeded] = fetch_and_add_bounded(&degrees[v], k + i);
             if (succeeded) {
               uintV new_deg = old_deg - 1;
@@ -307,18 +367,26 @@ KCoreResult TemporalKCoreHB(const GraphT& G, const std::vector<PredT>& preds) {
   uintV n = G.num_vertices();
   VertexSet all = AllVertices(n);
 
-  // Precompute filtered adjacency (same as original temporal kcore)
-  auto adj = G.vertex_map(all, [&](uintV u) {
-    return G.get_edges(u, preds);
+  // Simple-graph k-core: deduplicate per-vertex temporal neighbours so each
+  // (u,v) pair contributes 1 to degree (see TemporalKCoreFixed for why).
+  auto neighbors = parlay::tabulate<parlay::sequence<uintV>>(n, [&](size_t u) {
+    auto edges = G.get_edges((uintV)u, preds);
+    parlay::sequence<uintV> nbrs;
+    nbrs.reserve(edges.size());
+    for (const auto& e : edges) nbrs.push_back(e.v);
+    std::sort(nbrs.begin(), nbrs.end());
+    auto last = std::unique(nbrs.begin(), nbrs.end());
+    nbrs.resize(last - nbrs.begin());
+    return nbrs;
   });
   auto degrees = parlay::tabulate<uintV>(
-      n, [&](size_t u) { return (uintV)adj[u].size(); });
+      n, [&](size_t u) { return (uintV)neighbors[u].size(); });
 
   auto core_numbers = parlay::sequence<uintV>(n, 0);
   auto frontier = parlay::sequence<uintV>::uninitialized(n);
 
   // See StaticKCoreHB for the active-set + jump-k rationale; same idea, with
-  // the precomputed temporal adjacency in `adj` instead of CSR neighbours.
+  // the precomputed temporal neighbours in `neighbors` instead of the CSR.
   parlay::sequence<uintV> active =
       parlay::tabulate<uintV>(n, [](size_t i) { return (uintV)i; });
 
@@ -353,8 +421,7 @@ KCoreResult TemporalKCoreHB(const GraphT& G, const std::vector<PredT>& preds) {
           if (degrees[u] != k + i) return;  // stale entry — skip
           write_max(&max_core, k + i);
           core_numbers[u] = k + i;
-          for (const auto& e : adj[u]) {
-            uintV v = e.v;
+          for (uintV v : neighbors[u]) {
             auto [old_deg, succeeded] = fetch_and_add_bounded(&degrees[v], k + i);
             if (succeeded) {
               uintV new_deg = old_deg - 1;

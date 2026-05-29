@@ -124,7 +124,6 @@ BFS_TOP_SOURCES=${BFS_TOP_SOURCES:-5}
 BFS_SOURCE_SEED=${BFS_SOURCE_SEED:-42}
 # TCD/OTCD config
 TCD_K=${TCD_K:-10}
-TCD_SCOPE=${TCD_SCOPE:-single}  # single | sweep
 NUM_THREADS=${NUM_THREADS:-224}
 LOG_DIR=${LOG_DIR:-"$SCRIPT_DIR/results"}
 RUN_TAG=${RUN_TAG:-"$(date +%Y%m%d_%H%M%S)"}
@@ -145,7 +144,7 @@ echo "graph,algorithm,mode,window_pct,ts_start,ts_end,avg_time_s,extract_s,load_
 echo "=== Temporal Graph Algorithm Benchmarks ==="
 echo "threads=$NUM_THREADS  rounds=$ROUNDS  warmup=$WARMUP"
 echo "bfs: num_sources=$BFS_NUM_SOURCES top=$BFS_TOP_SOURCES seed=$BFS_SOURCE_SEED"
-echo "tcd: k=$TCD_K scope=$TCD_SCOPE"
+echo "tcd: k=$TCD_K"
 echo "windows: ${WINDOWS[*]}"
 echo "log_dir=$LOG_DIR  csv=$CSV_FILE  sections=$SECTIONS_DIR"
 echo "timestamp graphs (${#TIMESTAMP_GRAPHS[@]}): ${TIMESTAMP_GRAPHS[*]:-<none>}"
@@ -325,7 +324,6 @@ run_one_graph() {
         --top_sources="$BFS_TOP_SOURCES"
         --source_seed="$BFS_SOURCE_SEED"
         --tcd_k="$TCD_K"
-        --tcd_scope="$TCD_SCOPE"
     )
     if [[ "$needs_sudo" == "true" ]]; then cmd=(sudo "${cmd[@]}"); fi
 
