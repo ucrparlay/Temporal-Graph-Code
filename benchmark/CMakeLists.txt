@@ -46,3 +46,6 @@ target_link_libraries(temporal_pagerank gflags::gflags)
 
 add_executable(run_benchmarks run_benchmarks.cpp)
 target_link_libraries(run_benchmarks gflags::gflags)
+
+add_executable(run baselines/kairos/run.cpp)
+target_link_libraries(run gflags::gflags)

@@ -326,14 +326,14 @@ inline IvGraph LoadIntervalGraph() {
       max_v = std::max<uintV>(max_v, std::max<uintV>(u, v));
     }
 
-    if (FLAGS_bidirectional) {
+   if (FLAGS_bidirectional) {
       size_t orig = edges.size();
       edges.resize(orig * 2);
       parlay::parallel_for(0, orig, [&](size_t i) {
         edges[orig + i] = {edges[i].v, edges[i].u, edges[i].w,
                            edges[i].temporal_info};
       });
-    }
+   }
 
     return IvGraph(max_v + 1, edges);
   } else if (FLAGS_format == "bin") {
