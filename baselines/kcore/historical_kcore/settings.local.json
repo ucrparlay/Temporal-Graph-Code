@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(/bin/ls /home/yliu908/Dev/hist_kcore/)",
+      "WebSearch",
+      "WebFetch(domain:www.vldb.org)",
+      "WebFetch(domain:vldb.org)"
+    ]
+  }
+}

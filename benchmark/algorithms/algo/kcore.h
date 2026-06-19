@@ -1,8 +1,12 @@
 #pragma once
 
+#include <atomic>
+#include <new>
+
 #include "algorithms/bench_common.h"
 #include "algorithms/static/static_common.h"
 #include "hashbag.h"
+#include "sampler.h"
 
 struct KCoreResult {
   parlay::sequence<uintV> core_numbers;
@@ -441,4 +445,286 @@ KCoreResult TemporalKCoreHB(const GraphT& G, const std::vector<PredT>& preds) {
   }
 
   return {std::move(core_numbers), max_core};
+}
+
+// --------- Fixed-k peeling with hub-degree sampling (kcore_k fast path) ----
+//
+// Methodology adapted from the bucketed sampling k-core decomposition: with a
+// single fixed K the bucket hierarchy collapses to one frontier, and three
+// ideas survive:
+//   1. bounded atomic decrement — remaining degrees are pinned at K-1, and
+//      the unique thread that performs the K -> K-1 transition owns the
+//      enqueue, so a vertex enters the frontier exactly once;
+//   2. thread-local chaining queues — a peel that drops a neighbour below K
+//      continues inside the same task, shortening synchronous rounds;
+//   3. hub sampling — for a vertex whose slack (deg - K) is large, removals
+//      are not tracked with per-edge atomics. Each removed neighbour "hits"
+//      the hub's sampler with probability p; after H hits an exact recount
+//      runs between rounds. Because K is fixed, p is calibrated once per
+//      arming against the hub's current slack: p = H / (kBeta * slack), so
+//      the recount triggers (w.h.p.) when about kBeta of the slack has been
+//      consumed — long before the hub could actually fall below K.
+//
+// Sampling never changes the answer: when the frontier drains, every vertex
+// still in sample mode is recounted exactly once (verification sweep) and
+// demoted to exact counting; any vertex found below K re-opens the frontier.
+// The result is therefore always identical to the plain implementation —
+// hashing only affects the schedule, not the output.
+namespace kcore_fixed_sampled {
+
+constexpr double kBeta = 0.5;       // recount after ~kBeta * slack removals
+constexpr size_t kLocalQueueSize = 128;
+constexpr size_t kSeqBlock = 1024;  // below this degree, scan sequentially
+
+// min_slack: a vertex is armed for sampling iff deg - K >= min_slack
+// (--kcore_k_sample_slack; mirrors the sample_threshold degree gate of the
+// original sampled decomposition).
+inline KCoreFixedResult PeelFixed(
+    const parlay::sequence<parlay::sequence<uintV>>& neighbors, uintV K,
+    uintV min_slack) {
+  const size_t n = neighbors.size();
+  if (n == 0) return {K, 0};
+
+  // Exact remaining degree; authoritative only while !sample_mode[v].
+  auto deg = parlay::tabulate<uintV>(
+      n, [&](size_t v) { return (uintV)neighbors[v].size(); });
+  parlay::sequence<uint8_t> peeled(n, (uint8_t)0);
+
+  const uint32_t H = 64 * (uint32_t)parlay::log2_up(n + 1);
+  parlay::sequence<bool> sample_mode(n, false);
+  parlay::sequence<Sampler> samplers;
+  // No-wrap hub test: deg >= K and slack >= min_slack (adding to K could
+  // overflow for absurd K values).
+  auto is_hub = [&](uintV d) { return d >= K && d - K >= min_slack; };
+  size_t num_hubs = parlay::count_if(parlay::iota<uintV>((uintV)n),
+                                     [&](uintV v) { return is_hub(deg[v]); });
+  auto arm = [&](uintV v, uintV d) {
+    double rate = std::min(1.0, (double)H / (kBeta * (double)(d - K)));
+    // placement-new: the sequence's storage is uninitialized, so start the
+    // Sampler's lifetime properly instead of calling reset() on raw bytes.
+    new (&samplers[v]) Sampler((size_t)H, rate);
+    sample_mode[v] = true;
+  };
+  if (num_hubs > 0) {
+    samplers = parlay::sequence<Sampler>::uninitialized(n);
+    parlay::parallel_for(0, n, [&](size_t v) {
+      if (is_hub(deg[v])) arm((uintV)v, deg[v]);
+    });
+  }
+  bool sampling_on = num_hubs > 0;
+
+  hashbag<uintV> next_bag(n);
+  hashbag<uintV> counting_bag(n);
+  auto frontier = parlay::sequence<uintV>::uninitialized(n);
+  std::atomic<bool> any_callback{false};
+
+  // Propagate the removal of u to a (not yet peeled) neighbour v.
+  auto on_neighbor = [&](uintV u, uintV v, uintV* lq, size_t* rear) {
+    if (peeled[v]) return;
+    if (sampling_on && sample_mode[v]) {
+      bool callback = false;
+      samplers[v].sample(parlay::hash32((uint32_t)(u * n + v)), callback);
+      if (callback) {
+        counting_bag.insert(v);
+        any_callback.store(true, std::memory_order_relaxed);
+      }
+    } else {
+      auto [old_deg, ok] = fetch_and_add_bounded(&deg[v], K - 1);
+      if (ok && old_deg == K) {
+        if (lq != nullptr && *rear < kLocalQueueSize) {
+          lq[(*rear)++] = v;
+        } else {
+          next_bag.insert(v);
+        }
+      }
+    }
+  };
+
+  auto process_peeled = [&](uintV u, uintV* lq, size_t* rear) {
+    const auto& nb = neighbors[u];
+    if (nb.size() < kSeqBlock) {
+      for (uintV v : nb) on_neighbor(u, v, lq, rear);
+    } else {
+      parlay::parallel_for(0, nb.size(), [&](size_t j) {
+        on_neighbor(u, nb[j], nullptr, nullptr);
+      });
+    }
+  };
+
+  auto exact_count = [&](uintV v) -> uintV {
+    return (uintV)parlay::count_if(neighbors[v],
+                                   [&](uintV w) { return !peeled[w]; });
+  };
+
+  // Initial frontier: everything already below K. (Armed hubs always have
+  // deg >= K + kMinSlack, so they can never be here.)
+  size_t cur;
+  {
+    auto init = parlay::filter(parlay::iota<uintV>((uintV)n),
+                               [&](uintV v) { return deg[v] < K; });
+    cur = init.size();
+    parlay::parallel_for(0, cur, [&](size_t i) { frontier[i] = init[i]; });
+  }
+
+  while (true) {
+    if (cur == 0) {
+      if (!sampling_on) break;
+      // Verification sweep: recount every vertex still in sample mode and
+      // demote it to exact counting; below-K stragglers re-open the frontier.
+      auto pending =
+          parlay::filter(parlay::iota<uintV>((uintV)n), [&](uintV v) {
+            return !peeled[v] && sample_mode[v];
+          });
+      sampling_on = false;
+      parlay::parallel_for(0, pending.size(), [&](size_t i) {
+        uintV v = pending[i];
+        uintV d = exact_count(v);
+        deg[v] = d;
+        sample_mode[v] = false;
+        if (d < K) next_bag.insert(v);
+      });
+      cur = next_bag.pack_into(parlay::make_slice(frontier));
+      if (cur == 0) break;
+    }
+
+    any_callback.store(false, std::memory_order_relaxed);
+    parlay::parallel_for(
+        0, cur,
+        [&](size_t i) {
+          uintV lq[kLocalQueueSize];
+          size_t front = 0, rear = 0;
+          lq[rear++] = frontier[i];
+          while (front < rear) {
+            uintV u = lq[front++];
+            // CAS makes processing idempotent even if a vertex were ever
+            // enqueued twice.
+            if (!atomic_compare_and_swap(&peeled[u], (uint8_t)0, (uint8_t)1))
+              continue;
+            process_peeled(u, lq, &rear);
+          }
+        },
+        1);
+
+    // Between rounds peeled[] is stable: serve the exact-recount requests
+    // raised by sampler callbacks.
+    if (any_callback.load(std::memory_order_relaxed)) {
+      auto requests = counting_bag.pack();
+      parlay::parallel_for(0, requests.size(), [&](size_t i) {
+        uintV v = requests[i];
+        if (peeled[v]) return;
+        uintV d = exact_count(v);
+        if (d < K) {
+          sample_mode[v] = false;
+          deg[v] = d;
+          next_bag.insert(v);
+        } else if (d - K >= min_slack) {
+          arm(v, d);  // still plenty of slack: keep sampling, recalibrated
+        } else {
+          sample_mode[v] = false;  // close to K now: exact atomics from here
+          deg[v] = d;
+        }
+      });
+    }
+    cur = next_bag.pack_into(parlay::make_slice(frontier));
+  }
+
+  uintV survivors = (uintV)parlay::count_if(
+      parlay::iota<uintV>((uintV)n), [&](uintV v) { return !peeled[v]; });
+  return {K, survivors};
+}
+
+// Plain filter-loop peel on prebuilt neighbour lists — semantics identical to
+// StaticKCoreFixed/TemporalKCoreFixed. Used as the fallback when no vertex is
+// worth sampling.
+inline KCoreFixedResult PeelFixedSimple(
+    const parlay::sequence<parlay::sequence<uintV>>& neighbors, uintV K) {
+  uintV n = (uintV)neighbors.size();
+  auto degrees = parlay::tabulate<int>(
+      n, [&](size_t u) { return (int)neighbors[u].size(); });
+  VertexSet active_set = AllVertices(n);
+  while (true) {
+    auto to_remove = parlay::filter(
+        active_set, [&](uintV v) { return degrees[v] < (int)K; });
+    if (to_remove.empty()) break;
+    parlay::parallel_for(0, to_remove.size(),
+                         [&](size_t i) { degrees[to_remove[i]] = -1; });
+    parlay::parallel_for(0, to_remove.size(), [&](size_t i) {
+      uintV u = to_remove[i];
+      for (uintV v : neighbors[u]) {
+        if (degrees[v] >= 0) {
+          __sync_fetch_and_add(&degrees[v], -1);
+        }
+      }
+    });
+    active_set = parlay::filter(active_set,
+                                [&](uintV v) { return degrees[v] >= 0; });
+  }
+  return {K, (uintV)active_set.size()};
+}
+
+enum class KCoreKImpl { kAuto, kSampled, kSimple };
+
+// Data-driven switch (mirrors contains_sampling_nodes in the original sampled
+// decomposition): engage the sampling engine only if some vertex has at least
+// min_slack degree above K — otherwise the plain filter loop is cheaper (the
+// frontier/hashbag machinery costs more than it saves when there is no hub
+// contention to avoid).
+inline KCoreFixedResult PeelFixedDispatch(
+    const parlay::sequence<parlay::sequence<uintV>>& neighbors, uintV K,
+    KCoreKImpl impl, uintV min_slack) {
+  if (impl == KCoreKImpl::kAuto) {
+    bool has_hub =
+        parlay::count_if(parlay::iota<uintV>((uintV)neighbors.size()),
+                         [&](uintV v) {
+                           uintV d = (uintV)neighbors[v].size();
+                           return d >= K && d - K >= min_slack;
+                         }) > 0;
+    impl = has_hub ? KCoreKImpl::kSampled : KCoreKImpl::kSimple;
+  }
+  return impl == KCoreKImpl::kSampled ? PeelFixed(neighbors, K, min_slack)
+                                      : PeelFixedSimple(neighbors, K);
+}
+
+}  // namespace kcore_fixed_sampled
+
+// Wrappers matching the *KCoreFixed interfaces: same neighbour construction
+// (window filter + simple-graph dedup), then impl selection (auto = sample
+// only when a high-degree vertex exists). Results are identical to
+// TemporalKCoreFixed/StaticKCoreFixed for every impl choice.
+template <class GraphT, class EdgeT, class PredT>
+KCoreFixedResult TemporalKCoreFixedSelect(const GraphT& G,
+                                          const std::vector<PredT>& preds,
+                                          uintV K,
+                                          kcore_fixed_sampled::KCoreKImpl impl,
+                                          uintV min_slack) {
+  uintV n = G.num_vertices();
+  auto neighbors = parlay::tabulate<parlay::sequence<uintV>>(n, [&](size_t u) {
+    auto edges = G.get_edges((uintV)u, preds);
+    parlay::sequence<uintV> nbrs;
+    nbrs.reserve(edges.size());
+    for (const auto& e : edges) nbrs.push_back(e.v);
+    std::sort(nbrs.begin(), nbrs.end());
+    auto last = std::unique(nbrs.begin(), nbrs.end());
+    nbrs.resize(last - nbrs.begin());
+    return nbrs;
+  });
+  return kcore_fixed_sampled::PeelFixedDispatch(neighbors, K, impl, min_slack);
+}
+
+inline KCoreFixedResult StaticKCoreFixedSelect(
+    const StaticGraph& SG, uintV K, kcore_fixed_sampled::KCoreKImpl impl,
+    uintV min_slack) {
+  uintV n = SG.num_vertices();
+  auto neighbors = parlay::tabulate<parlay::sequence<uintV>>(n, [&](size_t u) {
+    size_t d = SG.degree((uintV)u);
+    const uintV* raw = SG.neighbors((uintV)u);
+    parlay::sequence<uintV> nbrs;
+    nbrs.reserve(d);
+    for (size_t j = 0; j < d; ++j) nbrs.push_back(raw[j]);
+    std::sort(nbrs.begin(), nbrs.end());
+    auto last = std::unique(nbrs.begin(), nbrs.end());
+    nbrs.resize(last - nbrs.begin());
+    return nbrs;
+  });
+  return kcore_fixed_sampled::PeelFixedDispatch(neighbors, K, impl, min_slack);
 }

@@ -1,5 +1,17 @@
 #pragma once
 #include "algorithms/algo/cc.h"
+
+DEFINE_string(static_cc_impl, "afforest",
+              "static CC implementation: 'afforest' = sampling union-find "
+              "(PASGAL/GAP-style); 'labelprop' = original min-label "
+              "propagation. Component counts are identical.");
+
+// Pick the static CC variant.
+inline CCResult RunStaticCCImpl(const StaticGraph& SG) {
+  if (FLAGS_static_cc_impl == "labelprop") return StaticCC_LabelProp(SG);
+  return StaticCC_Afforest(SG);
+}
+
 void RunTimestampTemporalCCBenchmark(const TGraph& G,int32_t ts_start, int32_t ts_end) {
     auto preds = MakeWindowPredicates(ts_start, ts_end);
 
@@ -94,6 +106,7 @@ void RunTimestampStaticCCBenchmark(const TGraph& G,int32_t ts_start, int32_t ts_
               << ts_end << "]"
               << " bidirectional=" << (FLAGS_bidirectional ? "true" : "false")
               << " rounds=" << FLAGS_rounds
+              << " impl=" << FLAGS_static_cc_impl
               << " graph_type=timestamp\n";
 
     if (!FLAGS_bidirectional) {
@@ -101,7 +114,7 @@ void RunTimestampStaticCCBenchmark(const TGraph& G,int32_t ts_start, int32_t ts_
                    "Consider using --bidirectional=true.\n";
     }
 
-    RunWarmup("[static_cc]", [&]() { return StaticCC(SG); });
+    RunWarmup("[static_cc]", [&]() { return RunStaticCCImpl(SG); });
 
     double total_time = 0.0;
     size_t last_num_comp = 0;
@@ -109,7 +122,7 @@ void RunTimestampStaticCCBenchmark(const TGraph& G,int32_t ts_start, int32_t ts_
     int last_iters = 0;
     for (uint32_t r = 0; r < FLAGS_rounds; r++) {
       auto t0 = Clock::now();
-      auto result = StaticCC(SG);
+      auto result = RunStaticCCImpl(SG);
       auto t1 = Clock::now();
       double elapsed = SecondsSince(t0, t1);
       total_time += elapsed;
@@ -139,6 +152,7 @@ void RunIntervalStaticCCBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_
               << ts_end << "]"
               << " bidirectional=" << (FLAGS_bidirectional ? "true" : "false")
               << " rounds=" << FLAGS_rounds
+              << " impl=" << FLAGS_static_cc_impl
               << " graph_type=interval\n";
 
     if (!FLAGS_bidirectional) {
@@ -146,7 +160,7 @@ void RunIntervalStaticCCBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_
                    "Consider using --bidirectional=true.\n";
     }
 
-    RunWarmup("[static_cc]", [&]() { return StaticCC(SG); });
+    RunWarmup("[static_cc]", [&]() { return RunStaticCCImpl(SG); });
 
     double total_time = 0.0;
     size_t last_num_comp = 0;
@@ -154,7 +168,7 @@ void RunIntervalStaticCCBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_
     int last_iters = 0;
     for (uint32_t r = 0; r < FLAGS_rounds; r++) {
       auto t0 = Clock::now();
-      auto result = StaticCC(SG);
+      auto result = RunStaticCCImpl(SG);
       auto t1 = Clock::now();
       double elapsed = SecondsSince(t0, t1);
       total_time += elapsed;

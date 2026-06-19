@@ -20,6 +20,18 @@ cmake --build . -j"$(nproc)" --target ts_range run_benchmarks
 echo "=== Build complete ==="
 echo ""
 
+# ---- Build the KTFC (k,t,f)-core external baseline (plain g++, no cmake) ----
+# Disabled by default (slow serial baseline); enable with RUN_KTFC=1.
+if [[ "${RUN_KTFC:-0}" == "1" ]]; then
+    echo "=== Building KTFC baseline ==="
+    if make -C "$PROJECT_DIR/baselines/kcore/KTFC/code" query-baseline; then
+        echo "=== KTFC build complete ==="
+    else
+        echo "WARNING: KTFC build failed; ktfc rows will be skipped"
+    fi
+    echo ""
+fi
+
 # ---- Configuration ----
 TIMESTAMP_BIN_DIR=/data/xding9001/GraphTide/signal_graphs
 INTERVAL_BIN_DIR=/data/xding9001/GraphTide/update_graphs
@@ -118,12 +130,34 @@ SKIP_GRAPHS=${SKIP_GRAPHS:-""}
 # Comma-separated list of algorithm names to skip (matches ALGOS).
 # Example: SKIP_ALGOS=kcore_hb
 SKIP_ALGOS=${SKIP_ALGOS:-""}
+# Which dataset groups to run: "timestamp", "interval", or "timestamp,interval".
+# Example: RUN_GROUPS=timestamp skips the interval (OSM) graphs entirely.
+RUN_GROUPS=${RUN_GROUPS:-"timestamp,interval"}
 # BFS multi-source config (static & temporal pick the SAME sources from this seed)
 BFS_NUM_SOURCES=${BFS_NUM_SOURCES:-7}
 BFS_TOP_SOURCES=${BFS_TOP_SOURCES:-5}
 BFS_SOURCE_SEED=${BFS_SOURCE_SEED:-42}
 # TCD/OTCD config
 TCD_K=${TCD_K:-10}
+# kcore_k implementation: 'auto' enables the hub-sampling peel only when the
+# window has a vertex with degree >= k + KCORE_K_SAMPLE_SLACK; 'sampled' /
+# 'simple' force one engine.
+KCORE_K_IMPL=${KCORE_K_IMPL:-auto}
+KCORE_K_SAMPLE_SLACK=${KCORE_K_SAMPLE_SLACK:-20000}
+# KTFC (k,t,f)-core baseline config (external serial binary, see
+# baselines/kcore/KTFC). Runs per window with k=KTFC_K, t=KTFC_T, f=KTFC_F;
+# the default (t=1, f=0.5) degenerates to the plain k-core so its core size
+# is directly comparable to kcore_k. Skip with SKIP_ALGOS=ktfc.
+# Only timestamp graphs within its fixed limits (VMAX=4e6 vertices,
+# EMAX=7e7 updates) are run.
+# KTFC is the slow external serial baseline; OFF by default. Set RUN_KTFC=1 to
+# build and run it.
+RUN_KTFC=${RUN_KTFC:-0}
+KTFC_K=${KTFC_K:-10}
+KTFC_T=${KTFC_T:-1}
+KTFC_F=${KTFC_F:-0.5}
+KTFC_ROUNDS=${KTFC_ROUNDS:-$ROUNDS}
+KTFC_BIN="$PROJECT_DIR/baselines/kcore/KTFC/code/query-baseline"
 NUM_THREADS=${NUM_THREADS:-224}
 LOG_DIR=${LOG_DIR:-"$SCRIPT_DIR/results"}
 RUN_TAG=${RUN_TAG:-"$(date +%Y%m%d_%H%M%S)"}
@@ -324,6 +358,8 @@ run_one_graph() {
         --top_sources="$BFS_TOP_SOURCES"
         --source_seed="$BFS_SOURCE_SEED"
         --tcd_k="$TCD_K"
+        --kcore_k_impl="$KCORE_K_IMPL"
+        --kcore_k_sample_slack="$KCORE_K_SAMPLE_SLACK"
     )
     if [[ "$needs_sudo" == "true" ]]; then cmd=(sudo "${cmd[@]}"); fi
 
@@ -396,6 +432,51 @@ run_one_graph() {
             done
         done
     done
+
+    # ---- KTFC (k,t,f)-core external baseline (serial, own loader) ----
+    # One process per (window, round); its printed time (microseconds) covers
+    # the query phase: multi-edge dedup + adjacency build + core decomposition
+    # + t-frequency checks. File read / window filter / id remap are excluded,
+    # mirroring kcore_k whose timed loop also dedups the window's multi-edges
+    # while graph load + window extraction stay outside avg_time_s.
+    if [[ "$RUN_KTFC" == "1" ]] && [[ "$graph_type" == "timestamp" ]] && ! in_csv_list "ktfc" "$SKIP_ALGOS"; then
+        if [[ ! -x "$KTFC_BIN" ]]; then
+            echo "[SKIP ktfc] $KTFC_BIN not built"
+        elif (( n_vert >= 4000000 )) || (( n_edges >= 70000000 )); then
+            echo "[SKIP ktfc] $graph_name exceeds KTFC limits (n=$n_vert, updates=$n_edges)"
+        else
+            local ki kr
+            for ((ki=0; ki<${#labels[@]}; ki++)); do
+                local wl="${labels[$ki]}" s="${starts[$ki]}" e="${ends[$ki]}"
+                local total_us=0 nruns=0 core_sz="" kt_load=""
+                echo -n "  ktfc k=$KTFC_K t=$KTFC_T f=$KTFC_F window=$wl ... "
+                for ((kr=0; kr<KTFC_ROUNDS; kr++)); do
+                    local kt_log="$sec_dir/ktfc_${wl}_r${kr}.log"
+                    local t0 t1 us
+                    t0=$(date +%s.%N)
+                    "$KTFC_BIN" "$graph_path" "$KTFC_K" "$KTFC_T" "$KTFC_F" 0 \
+                        "$s" "$e" > "$kt_log" 2>&1 || true
+                    t1=$(date +%s.%N)
+                    us=$(grep -oP '^[0-9]+\.[0-9]+' "$kt_log" | head -1 || true)
+                    if [[ -n "$us" ]]; then
+                        total_us=$(awk "BEGIN{print $total_us + $us}")
+                        nruns=$((nruns + 1))
+                        kt_load=$(awk "BEGIN{print ($t1 - $t0) - $us/1000000}")
+                    fi
+                    core_sz=$(grep -oP 'ktf_core_size=\K[0-9]+' "$kt_log" | tail -1 || true)
+                done
+                if (( nruns > 0 )); then
+                    local kt_avg
+                    kt_avg=$(awk "BEGIN{print ($total_us / $nruns) / 1000000}")
+                    echo "avg_time_s=$kt_avg core_size=$core_sz"
+                    echo "$graph_name,ktfc,baseline,$wl,$s,$e,$kt_avg,,$kt_load,,,,,,,,,,$n_vert,$n_edges,,$core_sz,," >> "$CSV_FILE"
+                else
+                    echo "FAILED (see $sec_dir/ktfc_${wl}_r*.log)"
+                    echo "$graph_name,ktfc,baseline,$wl,$s,$e,FAILED,,,,,,,,,,,,$n_vert,$n_edges,,,," >> "$CSV_FILE"
+                fi
+            done
+        fi
+    fi
     echo ""
 }
 
@@ -408,8 +489,12 @@ run_dataset_group() {
     done
 }
 
-run_dataset_group "$TIMESTAMP_BIN_DIR" "timestamp" "false" "${TIMESTAMP_GRAPHS[@]}"
-run_dataset_group "$INTERVAL_BIN_DIR"  "interval"  "false" "${INTERVAL_GRAPHS[@]}"
+if in_csv_list "timestamp" "$RUN_GROUPS"; then
+    run_dataset_group "$TIMESTAMP_BIN_DIR" "timestamp" "false" "${TIMESTAMP_GRAPHS[@]}"
+fi
+if in_csv_list "interval" "$RUN_GROUPS"; then
+    run_dataset_group "$INTERVAL_BIN_DIR"  "interval"  "false" "${INTERVAL_GRAPHS[@]}"
+fi
 
 echo "=== Done. Results in $CSV_FILE ==="
 

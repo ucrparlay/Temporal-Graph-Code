@@ -13,6 +13,17 @@ DEFINE_int64(temporal_bfs_degree_threshold, 256,
 
 DEFINE_bool(run_static_serial_once, false,
             "if true, run ONLY the serial static BFS baseline");
+
+DEFINE_string(static_bfs_impl, "diropt",
+              "static BFS implementation: 'diropt' = direction-optimizing "
+              "(top-down/bottom-up, PASGAL-style); 'simple' = original parallel "
+              "push BFS. Reached counts are identical.");
+
+// Pick the parallel static BFS variant (serial/streaming handled separately).
+inline size_t RunStaticBFSImpl(uintV src, const StaticGraph& SG) {
+  if (FLAGS_static_bfs_impl == "simple") return StaticBFS_Simple(src, SG);
+  return StaticBFS(src, SG);
+}
         
 void RunTimestampTemporalBFSBenchmark(const TGraph& G,int32_t ts_start, int32_t ts_end) {
 
@@ -83,12 +94,14 @@ void RunTimestampStaticBFSBenchmark(const TGraph& G,int32_t ts_start, int32_t ts
               << " ts_window=[" << ts_start << "," << ts_end << "]"
               << " warmup=" << FLAGS_warmup_rounds
               << " rounds=" << FLAGS_rounds
+              << " impl=" << (FLAGS_run_static_serial_once ? "serial"
+                                                           : FLAGS_static_bfs_impl)
               << " graph_type=timestamp\n";
 
     auto results = RunBfsAcrossSources(
         "[static_bfs]", sources, [&](uintV src) -> size_t {
           if (FLAGS_run_static_serial_once) return StaticBFS_Serial(src, SG);
-          return StaticBFS(src, SG);
+          return RunStaticBFSImpl(src, SG);
         });
     ReportTopKBfs("[static_bfs]", results, FLAGS_top_sources);
     std::cout << "[static_bfs] extract_s=" << extract_time
@@ -109,13 +122,15 @@ void RunIntervalStaticBFSBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts
               << " ts_window=[" << ts_start << "," << ts_end << "]"
               << " warmup=" << FLAGS_warmup_rounds
               << " rounds=" << FLAGS_rounds
+              << " impl=" << (FLAGS_run_static_serial_once ? "serial"
+                                                           : FLAGS_static_bfs_impl)
               << " graph_type=interval\n";
 
     auto results = RunBfsAcrossSources(
         "[static_bfs]", sources, [&](uintV src) -> size_t {
           if (FLAGS_run_static_serial_once) return StaticBFS_Serial(src, SG);
           if (FLAGS_temporal_bfs_use_streaming) return StaticBFS_Streaming(src, SG);
-          return StaticBFS(src, SG);
+          return RunStaticBFSImpl(src, SG);
         });
     ReportTopKBfs("[static_bfs]", results, FLAGS_top_sources);
     std::cout << "[static_bfs] extract_s=" << extract_time

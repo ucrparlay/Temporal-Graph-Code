@@ -19,3 +19,6 @@
 [submodule "baselines/MCTS-Project"]
 	path = baselines/MCTS-Project
 	url = https://github.com/graphlab-whu/MCTS-Project.git
+[submodule "baselines/PASGAL"]
+	path = baselines/PASGAL
+	url = git@github.com:ucrparlay/PASGAL.git

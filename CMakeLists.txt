@@ -47,6 +47,13 @@ add_executable(bin2intervals tools/bin2intervals.cpp)
 target_include_directories(bin2intervals PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_link_libraries(bin2intervals PRIVATE gflags)
 
+# Plain online baseline for the historical k-core query (PVLDB'21, Yu/Wen).
+# Reuses the benchmark IO (benchmark/algorithms/bench_common.h); the global
+# include_directories above already cover include/, benchmark/, and parlay.
+add_executable(historical_kcore_baseline
+  baselines/kcore/historical_kcore/baseline.cpp)
+target_link_libraries(historical_kcore_baseline PRIVATE gflags)
+
 
 set(KCORE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore/KCore/kcore.cpp)
 #if(EXISTS ${KCORE_SRC})

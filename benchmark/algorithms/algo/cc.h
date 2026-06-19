@@ -1,5 +1,7 @@
 #pragma once
 
+#include <unordered_map>
+
 #include "algorithms/bench_common.h"
 #include "algorithms/static/static_common.h"
 
@@ -9,6 +11,29 @@ struct CCResult {
   size_t largest_component;
   int iterations;
 };
+
+// ----------------------- helpers -----------------------
+
+// Number of components + size of the largest, from a final labelling where
+// vertices in the same component share a label.
+inline std::pair<size_t, size_t> CountComponents(
+    const parlay::sequence<uintV>& ids) {
+  if (ids.empty()) return {0, 0};
+  auto comp_count = parlay::histogram_by_key(
+      parlay::tabulate<uintV>(ids.size(), [&](size_t i) { return ids[i]; }));
+  size_t largest = 0;
+  for (auto& [id, cnt] : comp_count) {
+    if ((size_t)cnt > largest) largest = (size_t)cnt;
+  }
+  return {comp_count.size(), largest};
+}
+
+// ----------------------- temporal CC (label propagation) -----------------------
+// Unchanged: iterates the temporal structure with predicates each round. The
+// PASGAL-style sampling/union-find rewrite below targets the static CSR path
+// (the apples-to-apples comparand); doing it on the temporal path would
+// require materialising the windowed graph, which is exactly what the static
+// path already measures.
 
 template <class GraphT, class EdgeT, class PredT>
 CCResult TemporalCC(const GraphT& G, const std::vector<PredT>& preds) {
@@ -38,18 +63,132 @@ CCResult TemporalCC(const GraphT& G, const std::vector<PredT>& preds) {
     iter++;
   }
 
-  auto comp_count = parlay::histogram_by_key(
-      parlay::tabulate<uintV>(n, [&](size_t i) { return ids[i]; }));
-  size_t num_components = comp_count.size();
-  size_t largest = 0;
-  for (auto& [id, cnt] : comp_count) {
-    if (cnt > largest) largest = cnt;
-  }
-
+  auto [num_components, largest] = CountComponents(ids);
   return {std::move(ids), num_components, largest, iter};
 }
 
-CCResult StaticCC(const StaticGraph& SG) {
+// ----------------------- static CC: Afforest -----------------------
+//
+// Afforest (Sutton, Ben-Nun, Barak, IPDPS'18 / GAP-style): a lock-free
+// union-find connected-components algorithm.
+//   1. "Sample" link a few neighbours per vertex (NEIGHBOR_ROUNDS) -> a forest
+//      that, after compression, collapses the giant component into one tree;
+//   2. find the most frequent label by sampling -> the giant component `c`;
+//   3. "Finalize" by linking the *remaining* neighbours of every vertex NOT in
+//      `c` (every cross edge is seen from its non-`c` endpoint, so skipping
+//      `c`'s adjacency is exact and avoids re-scanning the dense core).
+// The graph is symmetrized (bidirectional=true) so a single neighbour list
+// serves both directions. Result is the exact connected-components partition,
+// identical to label propagation; only the label values differ.
+
+namespace afforest {
+
+constexpr int NEIGHBOR_ROUNDS = 2;
+
+// Path-halving find of v's current root in the union-find forest `comp`.
+inline uintV find_compress(uintV v, parlay::sequence<uintV>& comp) {
+  while (comp[v] != comp[comp[v]]) {
+    comp[v] = comp[comp[v]];
+    v = comp[v];
+  }
+  return comp[v];
+}
+
+// Lock-free hook of the trees containing u and v (GAP's Link).
+inline void link(uintV u, uintV v, parlay::sequence<uintV>& comp) {
+  uintV p1 = comp[u];
+  uintV p2 = comp[v];
+  while (p1 != p2) {
+    uintV high = p1 > p2 ? p1 : p2;
+    uintV low = (p1 == high) ? p2 : p1;  // the other (no overflow)
+    uintV p_high = comp[high];
+    if (p_high == low) break;
+    if (p_high == high &&
+        atomic_compare_and_swap(&comp[high], high, low)) {
+      break;
+    }
+    p1 = comp[comp[high]];
+    p2 = comp[low];
+  }
+}
+
+// Compress every vertex's pointer to its component ROOT. Must be called in a
+// link-free phase (no concurrent link()). The per-vertex `while` loop iterates
+// to the root (not a single halving pass): it stops only when comp[v] is a root
+// (comp[v]==comp[comp[v]] holds only at a self-pointing root, since link keeps
+// parent<child so the forest is acyclic). After this, distinct comp[] values
+// equal the number of connected components exactly.
+inline void compress_all(parlay::sequence<uintV>& comp, uintV n) {
+  parlay::parallel_for(0, n, [&](size_t i) {
+    uintV v = (uintV)i;
+    while (comp[v] != comp[comp[v]]) comp[v] = comp[comp[v]];
+  });
+}
+
+// Approximate mode of comp[] from a fixed sample (the giant component).
+inline uintV sample_frequent(const parlay::sequence<uintV>& comp, uintV n) {
+  constexpr int kSamples = 1024;
+  std::unordered_map<uintV, int> counts;
+  counts.reserve(kSamples * 2);
+  for (int i = 0; i < kSamples; ++i) {
+    uintV idx = (uintV)(parlay::hash64((uint64_t)i) % (uint64_t)n);
+    counts[comp[idx]]++;
+  }
+  uintV best = comp[0];
+  int best_cnt = -1;
+  for (auto& [label, cnt] : counts) {
+    if (cnt > best_cnt) {
+      best_cnt = cnt;
+      best = label;
+    }
+  }
+  return best;
+}
+
+}  // namespace afforest
+
+inline CCResult StaticCC_Afforest(const StaticGraph& SG) {
+  const uintV n = SG.num_vertices();
+  if (n == 0) return {{}, 0, 0, 0};
+
+  auto comp = parlay::tabulate<uintV>(n, [](size_t i) { return (uintV)i; });
+
+  // 1. sample rounds: link the r-th neighbour of every vertex, then compress.
+  for (int r = 0; r < afforest::NEIGHBOR_ROUNDS; ++r) {
+    parlay::parallel_for(0, n, [&](size_t i) {
+      uintV u = (uintV)i;
+      if ((size_t)r < SG.degree(u)) {
+        afforest::link(u, SG.neighbors(u)[r], comp);
+      }
+    });
+    afforest::compress_all(comp, n);
+  }
+
+  // 2. the giant component (skip its adjacency in the finalize pass). Sampled
+  // right after the sample-loop's final compress_all, so comp[] is fully rooted
+  // and `c` is guaranteed to be a real root (the skip test compares roots).
+  uintV c = afforest::sample_frequent(comp, n);
+
+  // 3. finalize: link the remaining neighbours of every non-giant vertex.
+  parlay::parallel_for(0, n, [&](size_t i) {
+    uintV u = (uintV)i;
+    if (comp[u] == c) return;
+    const size_t deg = SG.degree(u);
+    const uintV* nb = SG.neighbors(u);
+    for (size_t j = afforest::NEIGHBOR_ROUNDS; j < deg; ++j) {
+      afforest::link(u, nb[j], comp);
+    }
+  });
+  afforest::compress_all(comp, n);
+
+  auto [num_components, largest] = CountComponents(comp);
+  // Afforest is not iterative; report the number of structural passes.
+  return {std::move(comp), num_components, largest,
+          afforest::NEIGHBOR_ROUNDS + 1};
+}
+
+// Original min-label propagation (kept for A/B verification and as a fallback).
+inline CCResult StaticCC_LabelProp(const StaticGraph& SG) {
   uintV n = SG.num_vertices();
 
   auto ids = parlay::tabulate<uintV>(n, [](size_t i) { return (uintV)i; });
@@ -75,13 +214,9 @@ CCResult StaticCC(const StaticGraph& SG) {
     iter++;
   }
 
-  auto comp_count = parlay::histogram_by_key(
-      parlay::tabulate<uintV>(n, [&](size_t i) { return ids[i]; }));
-  size_t num_components = comp_count.size();
-  size_t largest = 0;
-  for (auto& [id, cnt] : comp_count) {
-    if (cnt > largest) largest = cnt;
-  }
-
+  auto [num_components, largest] = CountComponents(ids);
   return {std::move(ids), num_components, largest, iter};
 }
+
+// Default static CC entry point (PASGAL-style Afforest).
+inline CCResult StaticCC(const StaticGraph& SG) { return StaticCC_Afforest(SG); }
