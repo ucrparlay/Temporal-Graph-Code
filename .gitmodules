@@ -22,3 +22,9 @@
 [submodule "baselines/PASGAL"]
 	path = baselines/PASGAL
 	url = git@github.com:ucrparlay/PASGAL.git
+[submodule "baselines/spannedCC"]
+	path = baselines/spannedCC
+	url = https://github.com/ForwardStar/spannedCC.git
+[submodule "baselines/spannedSCC"]
+	path = baselines/spannedSCC
+	url = https://github.com/ForwardStar/spannedSCC.git
