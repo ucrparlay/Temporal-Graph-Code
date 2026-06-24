@@ -28,47 +28,6 @@ inline std::pair<size_t, size_t> CountComponents(
   return {comp_count.size(), largest};
 }
 
-// ----------------------- temporal CC (label propagation) -----------------------
-// Unchanged: iterates the temporal structure with predicates each round. The
-// PASGAL-style sampling/union-find rewrite below targets the static CSR path
-// (the apples-to-apples comparand); doing it on the temporal path would
-// require materialising the windowed graph, which is exactly what the static
-// path already measures.
-
-template <class GraphT, class EdgeT, class PredT>
-CCResult TemporalCC(const GraphT& G, const std::vector<PredT>& preds) {
-  uintV n = G.num_vertices();
-  VertexSet all = AllVertices(n);
-
-  auto ids = parlay::tabulate<uintV>(n, [](size_t i) { return (uintV)i; });
-
-  int iter = 0;
-  bool changed = true;
-  while (changed) {
-    changed = false;
-    std::atomic<bool> any_changed{false};
-
-    G.vertex_map(all, [&](uintV u) {
-      auto edges = G.get_edges(u, preds);
-      G.edge_map(edges, [&](const EdgeT& e) {
-        if (write_min(&ids[e.v], ids[u])) {
-          any_changed.store(true, std::memory_order_relaxed);
-        }
-        return 0;
-      });
-      return 0;
-    });
-
-    changed = any_changed.load(std::memory_order_relaxed);
-    iter++;
-  }
-
-  auto [num_components, largest] = CountComponents(ids);
-  return {std::move(ids), num_components, largest, iter};
-}
-
-// ----------------------- static CC: Afforest -----------------------
-//
 // Afforest (Sutton, Ben-Nun, Barak, IPDPS'18 / GAP-style): a lock-free
 // union-find connected-components algorithm.
 //   1. "Sample" link a few neighbours per vertex (NEIGHBOR_ROUNDS) -> a forest
@@ -146,6 +105,69 @@ inline uintV sample_frequent(const parlay::sequence<uintV>& comp, uintV n) {
 }
 
 }  // namespace afforest
+
+template <class GraphT, class EdgeT, class PredT>
+CCResult old_TemporalCC(const GraphT& G, const std::vector<PredT>& preds) {
+  uintV n = G.num_vertices();
+  VertexSet all = AllVertices(n);
+
+  auto ids = parlay::tabulate<uintV>(n, [](size_t i) { return (uintV)i; });
+
+  int iter = 0;
+  bool changed = true;
+  while (changed) {
+    changed = false;
+    std::atomic<bool> any_changed{false};
+
+    G.vertex_map(all, [&](uintV u) {
+      auto edges = G.get_edges(u, preds);
+      G.edge_map(edges, [&](const EdgeT& e) {
+        if (write_min(&ids[e.v], ids[u])) {
+          any_changed.store(true, std::memory_order_relaxed);
+        }
+        return 0;
+      });
+      return 0;
+    });
+
+    changed = any_changed.load(std::memory_order_relaxed);
+    iter++;
+  }
+
+  auto [num_components, largest] = CountComponents(ids);
+  return {std::move(ids), num_components, largest, iter};
+}
+
+
+// ----------------------- temporal CC (union-find) -----------------------
+
+template <class GraphT, class EdgeT, class PredT>
+CCResult TemporalCC(const GraphT& G, const std::vector<PredT>& preds) {
+  uintV n = G.num_vertices();
+  if (n == 0) return {{}, 0, 0, 0};
+
+  VertexSet all = AllVertices(n);
+
+  auto comp = parlay::tabulate<uintV>(n, [](size_t i) {
+    return (uintV)i;
+  });
+
+  G.vertex_map(all, [&](uintV u) {
+    auto edges = G.get_edges(u, preds);
+    G.edge_map(edges, [&](const EdgeT& e) {
+      afforest::link(u, e.v, comp);
+      return 0;
+    });
+    return 0;
+  });
+
+  afforest::compress_all(comp, n);
+
+  auto [num_components, largest] = CountComponents(comp);
+  return {std::move(comp), num_components, largest, 1};
+}
+
+// ----------------------- static CC: Afforest -----------------------
 
 inline CCResult StaticCC_Afforest(const StaticGraph& SG) {
   const uintV n = SG.num_vertices();
