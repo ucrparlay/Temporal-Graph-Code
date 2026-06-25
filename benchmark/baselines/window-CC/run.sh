@@ -10,6 +10,12 @@ export MKL_NUM_THREADS=32
 export OPENBLAS_NUM_THREADS=32
 export NUMEXPR_NUM_THREADS=32
 
+
+export PARLAY_NUM_THREADS=48
+export OMP_NUM_THREADS=48
+export MKL_NUM_THREADS=48
+export OPENBLAS_NUM_THREADS=48
+export NUMEXPR_NUM_THREADS=48
 #ct
 
 ./convert_to_bin \
@@ -91,8 +97,105 @@ export NUMEXPR_NUM_THREADS=32
 [temporal_cc] avg_time_s=0.314332 components=628596 largest=1241845 iters=5
 [query_end] qid=3 wall_s=0.314365
 
-#1 threads
-#5.52 s
 
-#20 threads
-#0.499298 s
+
+
+./convert_to_bin_direct \
+  /data/phwang/dataset/bitcoin \
+  /data/phwang/dataset/bitcoin.bin \
+  /data/phwang/dataset/bitcoin.query
+
+./run_scc \
+  --graph_type=timestamp --graph_name=bitcoin  \
+  --input=/data/phwang/dataset/bitcoin.bin --format=bin \
+  --query_file=/data/phwang/dataset/bitcoin.query \
+  --rounds=1 --warmup_rounds=0 \
+  --bidirectional=false \
+  --modes=temporal
+
+
+./convert_to_bin_direct \
+  /data/phwang/dataset/dblp-cite \
+  /data/phwang/dataset/dblp-cite.bin \
+  /data/phwang/dataset/dblp-cite.query
+
+  ./run_scc \
+  --graph_type=timestamp --graph_name=dblp-cite  \
+  --input=/data/phwang/dataset/dblp-cite.bin --format=bin \
+  --query_file=/data/phwang/dataset/dblp-cite.query \
+  --rounds=1 --warmup_rounds=0 \
+  --bidirectional=false \
+  --modes=temporal
+
+
+./convert_to_bin_direct  \
+  /data/phwang/dataset/CollegeMsg \
+  /data/phwang/dataset/CollegeMsg.bin \
+  /data/phwang/dataset/CollegeMsg.query
+
+
+  ./run_scc \
+  --graph_type=timestamp --graph_name=CollegeMsg  \
+  --input=/data/phwang/dataset/CollegeMsg.bin --format=bin \
+  --query_file=/data/phwang/dataset/CollegeMsg.query \
+  --rounds=1 --warmup_rounds=0 \
+  --bidirectional=false \
+  --modes=temporal
+
+
+./convert_to_bin_direct \
+  /data/phwang/dataset/email \
+  /data/phwang/dataset/email-eu.bin \
+  /data/phwang/dataset/email-eu.query
+
+
+./run_scc \
+  --graph_type=timestamp --graph_name=email-eu \
+  --input=/data/phwang/dataset/email-eu.bin --format=bin \
+  --query_file=/data/phwang/dataset/email-eu.query \
+  --rounds=1 --warmup_rounds=0 \
+  --bidirectional=false \
+  --modes=temporal
+
+
+[query_begin] qid=0 ts_start=5566 ts_end=171869
+[temporal_scc] ts_window=[5566,171869] bidirectional=false rounds=1 graph_type=timestamp
+[temporal_scc] round=0 components=204 largest=783 iters=1 time_s=0.0106411
+[temporal_scc] avg_time_s=0.0106411 components=204 largest=783 iters=1
+[query_end] qid=0 wall_s=0.0106783
+
+[query_begin] qid=1 ts_start=5671 ts_end=171974
+[temporal_scc] ts_window=[5671,171974] bidirectional=false rounds=1 graph_type=timestamp
+[temporal_scc] round=0 components=204 largest=783 iters=1 time_s=0.00356728
+[temporal_scc] avg_time_s=0.00356728 components=204 largest=783 iters=1
+[query_end] qid=1 wall_s=0.00358213
+
+[query_begin] qid=2 ts_start=18760 ts_end=185063
+[temporal_scc] ts_window=[18760,185063] bidirectional=false rounds=1 graph_type=timestamp
+[temporal_scc] round=0 components=207 largest=780 iters=1 time_s=0.00315595
+[temporal_scc] avg_time_s=0.00315595 components=207 largest=780 iters=1
+[query_end] qid=2 wall_s=0.00317668
+
+[query_begin] qid=3 ts_start=874 ts_end=167177
+[temporal_scc] ts_window=[874,167177] bidirectional=false rounds=1 graph_type=timestamp
+[temporal_scc] round=0 components=203 largest=784 iters=1 time_s=0.00268907
+[temporal_scc] avg_time_s=0.00268907 components=203 largest=784 iters=1
+[query_end] qid=3 wall_s=0.00270388
+
+    ./run_scc \
+  --graph_type=timestamp --graph_name=email-eu \
+  --input=/data/phwang/dataset/email-eu.bin --format=bin \
+  --query_file=/home/phwang/q \
+  --rounds=1 --warmup_rounds=0 \
+  --bidirectional=false \
+  --modes=temporal
+
+Loading timestamp graph...
+[graph_info] graph_name=email-eu graph_type=timestamp n=986 m=332334 load_s=0.0159145
+[query_info] num_queries=1 query_file=/home/phwang/q
+
+[query_begin] qid=0 ts_start=0 ts_end=1000000000
+[temporal_scc] ts_window=[0,1000000000] bidirectional=false rounds=1 graph_type=timestamp
+[temporal_scc] round=0 components=184 largest=803 iters=1 time_s=0.0127709
+[temporal_scc] avg_time_s=0.0127709 components=184 largest=803 iters=1
+[query_end] qid=0 wall_s=0.0128022
