@@ -40,7 +40,7 @@ INTERVAL_BIN_DIR=/data/xding9001/GraphTide/update_graphs
 # auto-discover every *.bin under the corresponding directory.
 # To skip a problematic graph: comment it out here, or set SKIP_GRAPHS below.
 TIMESTAMP_GRAPHS=(
-    bluesky.bin
+    # bluesky.bin                   # done in run 20260630_183146
     btc_stream_unweighted.bin
     # coa.bin                       # FAILED on every window in last run
     copresence-Thiers13.bin
@@ -103,7 +103,20 @@ TS_RANGE_BIN="$BUILD_DIR/ts_range"
 # (algo × mode × window) cross product against a single in-memory graph).
 # tcd/otcd are temporal-only and timestamp-graph-only; the cpp dispatcher
 # emits [bench_section_skip] for unsupported combinations.
-ALGOS=(bfs kcore_hb kcore_k tcd otcd)
+# Override with RUN_ALGOS=bfs (comma-separated, e.g. RUN_ALGOS=bfs,kcore_k)
+# to run a one-off algo set without editing the list below.
+if [[ -n "${RUN_ALGOS:-}" ]]; then
+    IFS=',' read -r -a ALGOS <<< "$RUN_ALGOS"
+else
+    ALGOS=(
+        # bfs
+        # kcore_hb
+        kcore_k
+        # tcd
+        otcd
+        # scc                         # PASGAL SCC port; needs --bidirectional=false to be meaningful
+    )
+fi
 MODES=(temporal static)
 
 # Timestamp graphs: range queries [ts_start, ts_end].
@@ -137,6 +150,12 @@ RUN_GROUPS=${RUN_GROUPS:-"timestamp,interval"}
 BFS_NUM_SOURCES=${BFS_NUM_SOURCES:-7}
 BFS_TOP_SOURCES=${BFS_TOP_SOURCES:-5}
 BFS_SOURCE_SEED=${BFS_SOURCE_SEED:-42}
+# Static BFS engine: 'diropt' (direction-optimizing), 'pasgal' (full PASGAL
+# port: hashbags + sampled frontier estimation + local queues), or 'simple'.
+STATIC_BFS_IMPL=${STATIC_BFS_IMPL:-diropt}
+# SCC engine (both modes): 'pasgal' (PASGAL port: trim + pivot reach +
+# batched multi-reach) or 'batched' (in-house batched reachability).
+SCC_IMPL=${SCC_IMPL:-pasgal}
 # TCD/OTCD config
 TCD_K=${TCD_K:-10}
 # kcore_k implementation: 'auto' enables the hub-sampling peel only when the
@@ -173,11 +192,15 @@ export PARLAY_NUM_THREADS=$NUM_THREADS
 # Per-phase load/extract columns are kept as placeholders (bench_common.h
 # does not currently emit `[load_phase]` / `[extract_phase]` markers; the
 # columns stay empty unless those prints are added later).
-echo "graph,algorithm,mode,window_pct,ts_start,ts_end,avg_time_s,extract_s,load_s,read_raw_s,build_edges_s,build_csr_s,sort_s,convert_s,build_tree_s,filter_s,offsets_s,flatten_s,num_vertices,num_edges,window_edges,extra_info,unique_directed_edges,duplicate_edges" > "$CSV_FILE"
+# Only write the header when starting a fresh file; if CSV_FILE already exists
+# (e.g. resuming a run into the same file), append new rows instead of clobbering.
+if [[ ! -f "$CSV_FILE" ]]; then
+    echo "graph,algorithm,mode,window_pct,ts_start,ts_end,avg_time_s,extract_s,load_s,read_raw_s,build_edges_s,build_csr_s,sort_s,convert_s,build_tree_s,filter_s,offsets_s,flatten_s,num_vertices,num_edges,window_edges,extra_info,unique_directed_edges,duplicate_edges" > "$CSV_FILE"
+fi
 
 echo "=== Temporal Graph Algorithm Benchmarks ==="
 echo "threads=$NUM_THREADS  rounds=$ROUNDS  warmup=$WARMUP"
-echo "bfs: num_sources=$BFS_NUM_SOURCES top=$BFS_TOP_SOURCES seed=$BFS_SOURCE_SEED"
+echo "bfs: num_sources=$BFS_NUM_SOURCES top=$BFS_TOP_SOURCES seed=$BFS_SOURCE_SEED static_impl=$STATIC_BFS_IMPL"
 echo "tcd: k=$TCD_K"
 echo "windows: ${WINDOWS[*]}"
 echo "log_dir=$LOG_DIR  csv=$CSV_FILE  sections=$SECTIONS_DIR"
@@ -239,6 +262,7 @@ emit_section_row() {
         bfs)      extra=$(pull "$sec" 'reached=\K[0-9]+' tail) ;;
         pagerank) extra=$(pull "$sec" 'converged_iters=\K[0-9]+' tail) ;;
         cc)       extra=$(pull "$sec" 'components=\K[0-9]+' tail) ;;
+        scc)      extra=$(pull "$sec" 'components=\K[0-9]+' tail) ;;
         kcore_hb) extra=$(pull "$sec" 'largest_core=\K[0-9]+' tail) ;;
         kcore_k)  extra=$(pull "$sec" 'largest_core=\K[0-9]+' tail) ;;
         tcd|otcd) extra=$(pull "$sec" 'largest_core=\K[0-9]+' tail) ;;
@@ -357,6 +381,8 @@ run_one_graph() {
         --num_sources="$BFS_NUM_SOURCES"
         --top_sources="$BFS_TOP_SOURCES"
         --source_seed="$BFS_SOURCE_SEED"
+        --static_bfs_impl="$STATIC_BFS_IMPL"
+        --scc_impl="$SCC_IMPL"
         --tcd_k="$TCD_K"
         --kcore_k_impl="$KCORE_K_IMPL"
         --kcore_k_sample_slack="$KCORE_K_SAMPLE_SLACK"

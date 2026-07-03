@@ -9,13 +9,14 @@
 
 #include "algorithms/test/test_bfs.h"
 #include "algorithms/test/test_kcore.h"
+#include "algorithms/test/test_scc.h"
 #include "algorithms/test/test_tcd.h"
 
 DEFINE_string(graph_name, "graph",
               "logical name printed in section markers; defaults to 'graph'");
 DEFINE_string(algos, "bfs,kcore_hb",
               "comma-separated list of algorithms to run "
-              "(supported: bfs, kcore_hb, kcore_k, tcd, otcd)");
+              "(supported: bfs, kcore_hb, kcore_k, tcd, otcd, scc)");
 DEFINE_string(modes, "temporal,static",
               "comma-separated list of modes to run "
               "(supported: temporal, static)");
@@ -54,6 +55,10 @@ static void RunTimestampSection(const TGraph& G, const std::string& algo,
     RunTimestampTemporalKCoreKBenchmark(G, s, e);
   } else if (algo == "kcore_k" && mode == "static") {
     RunTimestampStaticKCoreKBenchmark(G, s, e);
+  } else if (algo == "scc" && mode == "temporal") {
+    RunTimestampTemporalSCCBenchmark(G, s, e);
+  } else if (algo == "scc" && mode == "static") {
+    RunTimestampStaticSCCBenchmark(G, s, e);
   } else {
     std::cerr << "[bench_section_skip] unsupported algo/mode for timestamp: "
               << algo << "/" << mode << "\n";
@@ -77,6 +82,10 @@ static void RunIntervalSection(const IvGraph& G, const std::string& algo,
     RunIntervalTemporalKCoreKBenchmark(G, s, e);
   } else if (algo == "kcore_k" && mode == "static") {
     RunIntervalStaticKCoreKBenchmark(G, s, e);
+  } else if (algo == "scc" && mode == "temporal") {
+    RunIntervalTemporalSCCBenchmark(G, s, e);
+  } else if (algo == "scc" && mode == "static") {
+    RunIntervalStaticSCCBenchmark(G, s, e);
   } else {
     std::cerr << "[bench_section_skip] unsupported algo/mode for interval: "
               << algo << "/" << mode << "\n";
