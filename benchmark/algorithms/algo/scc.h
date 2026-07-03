@@ -682,7 +682,7 @@ inline void SolveBatchedSCCRecursive(
   }
 }
 
-inline CCResult BatchedParallelSCCFromCSR(DirectedCSR&& H) {
+inline CCResult BatchedParallelSCCFromCSR(const DirectedCSR& H) {
   if (H.n == 0) return {{}, 0, 0, 0};
 
   auto comp = parlay::tabulate<uintV>(H.n, [](size_t) {

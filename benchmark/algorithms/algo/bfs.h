@@ -1,10 +1,12 @@
 #pragma once
 
+#include <algorithm>
 #include <limits>
 
 #include "algorithms/bench_common.h"
 #include "algorithms/static/static_common.h"
 #include "bfs_core.h"
+#include "hashbag.h"
 
 template <class GraphT, class EdgeT, class PredT>
 size_t TemporalBFS(uintV source, const GraphT& G,
@@ -136,6 +138,236 @@ size_t StaticBFS(uintV source, const StaticGraph& SG) {
 
   return visited_cnt;
 }
+
+// Full PASGAL BFS engine (ucrparlay/PASGAL src/BFS/bfs.h) ported to the
+// benchmark's StaticGraph CSR. Beyond the direction switching that StaticBFS
+// already has, this keeps PASGAL's remaining machinery:
+//   - sampled frontier-size estimation (1024 random probes) instead of exact
+//     frontier materialization to pick sparse vs dense per round;
+//   - lock-free hashbags to collect the sparse frontier (no flatten+filter);
+//   - per-task local queues (128 slots) when the frontier grows slowly, so a
+//     task chases its own discoveries without global synchronization;
+//   - write_min relaxation with O(log n) distance-range bags: vertices may be
+//     relaxed more than once and rounds are not strictly level-synchronous;
+//   - dense rounds keep only the in_frontier bitmap; the bitmap is packed
+//     back into bags (dense2sparse) only when switching back to sparse.
+// The extracted CSR is symmetric (bidirectional=true), so SG.neighbors() is
+// used both as out-adjacency (push) and in-adjacency (pull), exactly like
+// PASGAL's G / GT pair on a symmetric input.
+//
+// Construct once per extracted window (allocation outside the timed rounds,
+// matching PASGAL's own benchmark harness); bfs() re-initializes all state,
+// so one engine can run many sources/rounds.
+class StaticBFSPasgalEngine {
+  using NodeId = uintV;
+
+  static constexpr NodeId DIST_MAX = std::numeric_limits<NodeId>::max();
+  static constexpr size_t LOCAL_QUEUE_SIZE = 128;
+  static constexpr size_t BLOCK_SIZE = 1024;
+  static constexpr size_t NUM_SAMPLES = 1024;
+  static constexpr size_t SPARSE_TH = 20;
+  static constexpr size_t GROWTH_FACTOR = 10;
+
+  const StaticGraph& G;
+  const int LOG2N;
+  const size_t num_bags;
+  size_t round;
+  parlay::sequence<hashbag<NodeId>> bags;
+  parlay::sequence<NodeId> frontier;
+  parlay::sequence<NodeId> dist;
+  parlay::sequence<int> bag_id;
+  parlay::sequence<std::atomic<bool>> in_frontier;
+  bool sparse;
+  bool use_local_queue;
+  uint32_t sample_seed = 951;  // member (not static) so engines are independent
+
+  void add_to_frontier(NodeId v) {
+    if (sparse) {
+      int id = dist[v] == 0 ? 0 : (int)parlay::log2_up(dist[v]);
+      if (in_frontier[v] == false) {
+        in_frontier[v] = true;
+        write_min(&bag_id[v], id);
+        bags[id % num_bags].insert(v);
+      } else {
+        if (write_min(&bag_id[v], id)) {
+          bags[id % num_bags].insert(v);
+        }
+      }
+    } else {
+      in_frontier[v] = true;
+    }
+  }
+
+  size_t estimate_size() {
+    size_t hits = 0;
+    for (size_t i = 0; i < NUM_SAMPLES; i++) {
+      NodeId u = parlay::hash32(sample_seed) % G.n;
+      if (dist[u] == round) {
+        hits++;
+      }
+      sample_seed++;
+    }
+    return hits * (size_t)G.n / NUM_SAMPLES;
+  }
+
+  void visit_neighbors_parallel(NodeId u) {
+    parlay::parallel_for(
+        G.offsets[u], G.offsets[u + 1],
+        [&](size_t i) {
+          NodeId v = G.edges[i];
+          if (write_min(&dist[v], NodeId(dist[u] + 1))) {
+            add_to_frontier(v);
+          }
+        },
+        BLOCK_SIZE);
+  }
+
+  void visit_neighbors_sequential(NodeId u, NodeId* local_queue, size_t& rear) {
+    for (size_t i = G.offsets[u]; i < G.offsets[u + 1]; i++) {
+      NodeId v = G.edges[i];
+      if (write_min(&dist[v], NodeId(dist[u] + 1))) {
+        if (rear < LOCAL_QUEUE_SIZE) {
+          local_queue[rear++] = v;
+        } else {
+          add_to_frontier(v);
+        }
+      }
+    }
+  }
+
+  void dense2sparse() {
+    for (size_t i = 0; i < num_bags; i++) {
+      bags[i].clear();
+    }
+    parlay::parallel_for(0, G.n, [&](size_t i) {
+      if (in_frontier[i]) {
+        size_t id = parlay::log2_up(dist[i]);
+        bags[id % num_bags].insert((NodeId)i);
+      }
+    });
+  }
+
+  void sparse_relax(size_t id, size_t frontier_size) {
+    parlay::parallel_for(0, frontier_size, [&](size_t i) {
+      NodeId f = frontier[i];
+      in_frontier[f] = false;
+      if (id == 0 || id == parlay::log2_up(dist[f])) {
+        if (use_local_queue) {
+          NodeId local_queue[LOCAL_QUEUE_SIZE];
+          size_t front = 0, rear = 0;
+          local_queue[rear++] = f;
+          while (front < rear) {
+            NodeId u = local_queue[front++];
+            size_t deg = G.offsets[u + 1] - G.offsets[u];
+            if (deg < BLOCK_SIZE) {
+              visit_neighbors_sequential(u, local_queue, rear);
+            } else {
+              visit_neighbors_parallel(u);
+            }
+          }
+        } else {
+          visit_neighbors_parallel(f);
+        }
+      }
+    });
+  }
+
+  void dense_relax() {
+    parlay::parallel_for(0, G.n, [&](size_t uu) {
+      NodeId u = (NodeId)uu;
+      if (dist[u] > round + 1) {
+        const size_t deg = G.degree(u);
+        const NodeId* nbrs = G.neighbors(u);
+        for (size_t j = 0; j < deg; j++) {
+          NodeId v = nbrs[j];
+          if (dist[v] != DIST_MAX && dist[u] > dist[v] + 1) {
+            dist[u] = dist[v] + 1;
+            in_frontier[u].store(true, std::memory_order_relaxed);
+            if (dist[v] == round) {
+              break;
+            }
+          }
+        }
+      } else if (dist[u] <= round) {
+        in_frontier[u].store(false, std::memory_order_relaxed);
+      }
+    });
+  }
+
+  bool if_sparse(size_t frontier_size) {
+    return frontier_size * SPARSE_TH < (size_t)G.n;
+  }
+
+ public:
+  StaticBFSPasgalEngine() = delete;
+  explicit StaticBFSPasgalEngine(const StaticGraph& SG)
+      : G(SG),
+        LOG2N((int)parlay::log2_up(std::max<size_t>((size_t)SG.n, 2))),
+        num_bags(parlay::log2_up(LOCAL_QUEUE_SIZE) + 2) {
+    bags = parlay::sequence<hashbag<NodeId>>(
+        num_bags, hashbag<NodeId>(std::max<size_t>((size_t)G.n, 1)));
+    frontier = parlay::sequence<NodeId>::uninitialized(G.n);
+    dist = parlay::sequence<NodeId>::uninitialized(G.n);
+    bag_id = parlay::sequence<int>::uninitialized(G.n);
+    in_frontier = parlay::tabulate<std::atomic<bool>>(
+        G.n, [](long) { return false; });
+  }
+
+  // Runs a full BFS from `s`; returns the number of reached vertices
+  // (incl. the source), matching the other StaticBFS_* return convention.
+  size_t bfs(NodeId s) {
+    if (s >= G.n) return 0;
+
+    parlay::parallel_for(0, G.n, [&](size_t i) {
+      in_frontier[i] = false;
+      dist[i] = DIST_MAX;
+      bag_id[i] = LOG2N;
+    });
+
+    sparse = true;
+    use_local_queue = false;
+    dist[s] = 0;
+    add_to_frontier(s);
+
+    round = 0;
+    size_t prev_size = 0;
+    bool dense = false;
+    for (int i = 0; i <= LOG2N; i++) {
+      if (i != 0) {
+        round = std::max(round, ((size_t)1 << (i - 1)) + 1);
+      }
+      while (true) {
+        size_t approx_size = estimate_size();
+        if (if_sparse(approx_size)) {
+          if (dense) {
+            dense2sparse();
+          }
+          sparse = true;
+          size_t frontier_size =
+              bags[i % num_bags].pack_into(parlay::make_slice(frontier));
+          use_local_queue = (frontier_size <= prev_size * GROWTH_FACTOR);
+          prev_size = frontier_size;
+          if (!frontier_size) {
+            break;
+          }
+          sparse_relax(i, frontier_size);
+          dense = false;
+          round++;
+        } else {
+          sparse = false;
+          dense_relax();
+          dense = true;
+          round++;
+          prev_size = approx_size;
+        }
+      }
+    }
+
+    auto reached = parlay::delayed_seq<size_t>(
+        G.n, [&](size_t i) { return dist[i] != DIST_MAX ? size_t(1) : size_t(0); });
+    return parlay::reduce(reached);
+  }
+};
 
 // Original parallel push BFS (kept for A/B verification / fallback).
 inline size_t StaticBFS_Simple(uintV source, const StaticGraph& SG) {

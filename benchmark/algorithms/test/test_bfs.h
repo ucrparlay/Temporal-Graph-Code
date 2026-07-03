@@ -1,4 +1,6 @@
 #pragma once
+#include <optional>
+
 #include "algorithms/algo/bfs.h"
 DEFINE_bool(temporal_bfs_use_streaming, false,
         "if true, use streaming hybrid BFS (small-degree brute scan, "
@@ -16,13 +18,32 @@ DEFINE_bool(run_static_serial_once, false,
 
 DEFINE_string(static_bfs_impl, "diropt",
               "static BFS implementation: 'diropt' = direction-optimizing "
-              "(top-down/bottom-up, PASGAL-style); 'simple' = original parallel "
-              "push BFS. Reached counts are identical.");
+              "(top-down/bottom-up, PASGAL-style heuristic); 'pasgal' = full "
+              "PASGAL engine (hashbags, sampled size estimation, local "
+              "queues); 'simple' = original parallel push BFS. Reached "
+              "counts are identical.");
 
 // Pick the parallel static BFS variant (serial/streaming handled separately).
+// The 'pasgal' impl is stateful (engine constructed once per window, outside
+// the timed rounds) and is dispatched via MakeStaticBFSRunner below.
 inline size_t RunStaticBFSImpl(uintV src, const StaticGraph& SG) {
   if (FLAGS_static_bfs_impl == "simple") return StaticBFS_Simple(src, SG);
   return StaticBFS(src, SG);
+}
+
+// Build the per-window static BFS runner. For 'pasgal' this allocates the
+// engine's bags/dist/frontier once here (outside the timed rounds, matching
+// PASGAL's own harness); every other impl stays a plain stateless call.
+inline auto MakeStaticBFSRunner(const StaticGraph& SG) {
+  auto engine = std::make_shared<std::optional<StaticBFSPasgalEngine>>();
+  if (!FLAGS_run_static_serial_once && FLAGS_static_bfs_impl == "pasgal") {
+    engine->emplace(SG);
+  }
+  return [&SG, engine](uintV src) -> size_t {
+    if (FLAGS_run_static_serial_once) return StaticBFS_Serial(src, SG);
+    if (engine->has_value()) return (*engine)->bfs(src);
+    return RunStaticBFSImpl(src, SG);
+  };
 }
         
 void RunTimestampTemporalBFSBenchmark(const TGraph& G,int32_t ts_start, int32_t ts_end) {
@@ -99,10 +120,7 @@ void RunTimestampStaticBFSBenchmark(const TGraph& G,int32_t ts_start, int32_t ts
               << " graph_type=timestamp\n";
 
     auto results = RunBfsAcrossSources(
-        "[static_bfs]", sources, [&](uintV src) -> size_t {
-          if (FLAGS_run_static_serial_once) return StaticBFS_Serial(src, SG);
-          return RunStaticBFSImpl(src, SG);
-        });
+        "[static_bfs]", sources, MakeStaticBFSRunner(SG));
     ReportTopKBfs("[static_bfs]", results, FLAGS_top_sources);
     std::cout << "[static_bfs] extract_s=" << extract_time
               << " mode=" << (FLAGS_run_static_serial_once ? "serial" : "parallel")
@@ -126,11 +144,12 @@ void RunIntervalStaticBFSBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts
                                                            : FLAGS_static_bfs_impl)
               << " graph_type=interval\n";
 
+    auto base_runner = MakeStaticBFSRunner(SG);
     auto results = RunBfsAcrossSources(
         "[static_bfs]", sources, [&](uintV src) -> size_t {
-          if (FLAGS_run_static_serial_once) return StaticBFS_Serial(src, SG);
-          if (FLAGS_temporal_bfs_use_streaming) return StaticBFS_Streaming(src, SG);
-          return RunStaticBFSImpl(src, SG);
+          if (!FLAGS_run_static_serial_once && FLAGS_temporal_bfs_use_streaming)
+            return StaticBFS_Streaming(src, SG);
+          return base_runner(src);
         });
     ReportTopKBfs("[static_bfs]", results, FLAGS_top_sources);
     std::cout << "[static_bfs] extract_s=" << extract_time
