@@ -10,13 +10,9 @@
 
 #include "algorithms/bench_common.h"
 #include "algorithms/static/static_common.h"
-
-struct CCResult {
-  parlay::sequence<uintV> component_ids;
-  size_t num_components;
-  size_t largest_component;
-  int iterations;
-};
+// CCResult (shared result struct) lives in cc.h; both cc and scc report
+// through it so run_benchmarks can include test_cc.h and test_scc.h together.
+#include "algorithms/algo/cc.h"
 
 namespace scc_detail {
 

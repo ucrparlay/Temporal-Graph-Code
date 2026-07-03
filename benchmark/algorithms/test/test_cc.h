@@ -101,6 +101,7 @@ void RunTimestampStaticCCBenchmark(const TGraph& G,int32_t ts_start, int32_t ts_
     auto preds = MakeWindowPredicates(ts_start, ts_end);
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
     StaticGraph SG = std::move(eg);
+    EmitQueryInfo(SG);
 
     std::cout << "[static_cc] ts_window=[" << ts_start << ","
               << ts_end << "]"
@@ -147,6 +148,7 @@ void RunIntervalStaticCCBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_
     auto preds = MakeIntervalPredicates(ts_start, ts_end);
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
     StaticGraph SG = std::move(eg);
+    EmitQueryInfo(SG);
 
     std::cout << "[static_cc] ts_window=[" << ts_start << ","
               << ts_end << "]"
