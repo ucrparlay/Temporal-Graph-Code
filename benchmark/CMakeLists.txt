@@ -56,9 +56,12 @@ target_link_libraries(run_cc gflags::gflags)
 add_executable(run_scc baselines/window-CC/run_scc.cpp)
 target_link_libraries(run_scc gflags::gflags)
 
-add_executable(convert_to_bin baselines/window-CC/convert_wk_to_bin.cpp)
+add_executable(convert_to_bin baselines/window-CC/convert_undirect_to_bin.cpp)
 target_link_libraries(convert_to_bin gflags::gflags)
 
 
 add_executable(convert_to_bin_direct baselines/window-CC/convert_direct_to_bin.cpp)
 target_link_libraries(convert_to_bin_direct gflags::gflags)
+
+add_executable(convert_to_month baselines/window-CC/convert_to_month.cpp)
+target_link_libraries(convert_to_month gflags::gflags)

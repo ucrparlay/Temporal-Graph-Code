@@ -16,15 +16,6 @@
 
 namespace scc_detail {
 
-struct DirectedCSR {
-  uintV n;
-  size_t m;
-  parlay::sequence<size_t> out_offsets;
-  parlay::sequence<uintV> out_edges;
-  parlay::sequence<size_t> in_offsets;
-  parlay::sequence<uintV> in_edges;
-};
-
 inline std::pair<size_t, size_t> CountComponents(
     const parlay::sequence<uintV>& ids) {
   if (ids.empty()) return {0, 0};
@@ -41,95 +32,6 @@ inline std::pair<size_t, size_t> CountComponents(
 
   return {comp_count.size(), largest};
 }
-
-// ----------------------------------------------------------------------
-// Build predicate-filtered directed CSR + reverse CSR.
-// ----------------------------------------------------------------------
-template <class GraphT, class EdgeT, class PredT>
-DirectedCSR BuildFilteredDirectedCSR(const GraphT& G,
-                                     const std::vector<PredT>& preds) {
-  const uintV n = G.num_vertices();
-
-  DirectedCSR H;
-  H.n = n;
-
-  VertexSet all = AllVertices(n);
-
-  std::vector<std::atomic<size_t>> out_deg(n);
-  std::vector<std::atomic<size_t>> in_deg(n);
-
-  parlay::parallel_for(0, n, [&](size_t i) {
-    out_deg[i].store(0, std::memory_order_relaxed);
-    in_deg[i].store(0, std::memory_order_relaxed);
-  });
-
-  // Pass 1: count degrees.
-  G.vertex_map(all, [&](uintV u) {
-    auto edges = G.get_edges(u, preds);
-
-    G.edge_map(edges, [&](const EdgeT& e) {
-      const uintV v = e.v;
-      if (v < n) {
-        out_deg[u].fetch_add(1, std::memory_order_relaxed);
-        in_deg[v].fetch_add(1, std::memory_order_relaxed);
-      }
-      return 0;
-    });
-
-    return 0;
-  });
-
-  H.out_offsets = parlay::sequence<size_t>(n + 1);
-  H.in_offsets = parlay::sequence<size_t>(n + 1);
-
-  H.out_offsets[0] = 0;
-  H.in_offsets[0] = 0;
-
-  for (uintV i = 0; i < n; ++i) {
-    H.out_offsets[i + 1] =
-        H.out_offsets[i] + out_deg[i].load(std::memory_order_relaxed);
-    H.in_offsets[i + 1] =
-        H.in_offsets[i] + in_deg[i].load(std::memory_order_relaxed);
-  }
-
-  H.m = H.out_offsets[n];
-
-  H.out_edges = parlay::sequence<uintV>(H.m);
-  H.in_edges = parlay::sequence<uintV>(H.m);
-
-  std::vector<std::atomic<size_t>> out_pos(n);
-  std::vector<std::atomic<size_t>> in_pos(n);
-
-  parlay::parallel_for(0, n, [&](size_t i) {
-    out_pos[i].store(0, std::memory_order_relaxed);
-    in_pos[i].store(0, std::memory_order_relaxed);
-  });
-
-  // Pass 2: fill CSR and reverse CSR.
-  G.vertex_map(all, [&](uintV u) {
-    auto edges = G.get_edges(u, preds);
-
-    G.edge_map(edges, [&](const EdgeT& e) {
-      const uintV v = e.v;
-      if (v < n) {
-        const size_t out_i =
-            H.out_offsets[u] +
-            out_pos[u].fetch_add(1, std::memory_order_relaxed);
-
-        const size_t in_i =
-            H.in_offsets[v] +
-            in_pos[v].fetch_add(1, std::memory_order_relaxed);
-
-        H.out_edges[out_i] = v;
-        H.in_edges[in_i] = u;
-      }
-      return 0;
-    });
-
-    return 0;
-  });
-
-  return H;
 }
 
 // ----------------------------------------------------------------------
@@ -714,7 +616,7 @@ CCResult TemporalSCC_BatchedParallel(const GraphT& G,
 
 // Keep Tarjan for correctness comparison only.
 template <class GraphT, class EdgeT, class PredT>
-CCResult TemporalSCC_Tarjan(const GraphT& G, const std::vector<PredT>& preds) {
+SCCResult TemporalSCC_Tarjan(const GraphT& G, const std::vector<PredT>& preds) {
   const uintV n = G.num_vertices();
   if (n == 0) return {{}, 0, 0, 0};
 
@@ -794,10 +696,10 @@ CCResult TemporalSCC_Tarjan(const GraphT& G, const std::vector<PredT>& preds) {
 
   auto [num_components, largest] = scc_detail::CountComponents(comp);
 
-  return CCResult{std::move(comp), num_components, largest, 1};
+  return SCCResult{std::move(comp), num_components, largest, 1};
 }
 
 template <class GraphT, class EdgeT, class PredT>
-CCResult TemporalSCC(const GraphT& G, const std::vector<PredT>& preds) {
+SCCResult TemporalSCC(const GraphT& G, const std::vector<PredT>& preds) {
   return TemporalSCC_Tarjan<GraphT, EdgeT, PredT>(G, preds);
 }

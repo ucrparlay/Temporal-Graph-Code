@@ -150,7 +150,7 @@ int main(int argc, char** argv) {
   uint64_t total_updates = out.size();
 
   std::cerr << "tmax normalized: " << tmax << "\n";
-  std::cerr << "Unique undirected pairs: " << num_unique_edges << "\n";
+  std::cerr << "Unique directed pairs: " << num_unique_edges << "\n";
   std::cerr << "Total updates: " << total_updates << "\n";
 
   std::ofstream fout(output, std::ios::binary);
