@@ -20,19 +20,19 @@ DEFINE_bool(scc_verify, false,
 // its status() print is separate); 'batched' counts internally.
 inline std::pair<size_t, size_t> RunSCCEngineOnce(
     const scc_detail::DirectedCSR& H, double* elapsed) {
-  if (FLAGS_scc_impl != "batched") {
+ // if (FLAGS_scc_impl != "batched") {
     auto t0 = Clock::now();
     auto label = scc_pasgal::RunPasgalSCC(H);
     auto t1 = Clock::now();
     *elapsed = SecondsSince(t0, t1);
     auto stats = scc_pasgal::CountSCCLabels(label);
     return {stats.num_scc, stats.largest_scc};
-  }
-  auto t0 = Clock::now();
-  auto result = scc_detail::BatchedParallelSCCFromCSR(H);
-  auto t1 = Clock::now();
-  *elapsed = SecondsSince(t0, t1);
-  return {result.num_components, result.largest_component};
+  //}
+  //auto t0 = Clock::now();
+ // auto result = scc_detail::BatchedParallelSCCFromCSR(H);
+ // auto t1 = Clock::now();
+ // *elapsed = SecondsSince(t0, t1);
+  //return {result.num_components, result.largest_component};
 }
 
 // NOTE: with --bidirectional=true the in-memory graph is symmetrized at load
@@ -54,7 +54,7 @@ inline void RunStaticSCCBenchmarkImpl(const GraphT& G,
                                       const char* graph_type,
                                       int32_t ts_start, int32_t ts_end) {
   auto t0 = Clock::now();
-  auto H = scc_detail::BuildFilteredDirectedCSR<GraphT, EdgeT, PredT>(G, preds);
+  auto H = scc_detail::BuildDirectedCSR<GraphT, EdgeT, PredT>(G, preds);
   double extract_time = SecondsSince(t0, Clock::now());
   std::cout << "[query_info] window_edges=" << H.m << "\n";
 
@@ -114,13 +114,10 @@ inline void RunTemporalSCCBenchmarkImpl(const GraphT& G,
 
   auto run_once = [&](double* elapsed) -> std::pair<size_t, size_t> {
     auto t0 = Clock::now();
-    auto H =
-        scc_detail::BuildFilteredDirectedCSR<GraphT, EdgeT, PredT>(G, preds);
-    double solve_time = 0.0;
-    auto counts = RunSCCEngineOnce(H, &solve_time);
+    auto counts = TemporalSCC<GraphT, EdgeT, PredT>(G, preds);
     auto t1 = Clock::now();
     *elapsed = SecondsSince(t0, t1);
-    return counts;
+    return {counts.num_components, counts.largest_component};
   };
 
   for (uint32_t w = 0; w < FLAGS_warmup_rounds; w++) {

@@ -10,7 +10,7 @@
 
 #include "algorithms/bench_common.h"
 #include "algorithms/static/static_common.h"
-
+#include "algorithms/algo/scc_pasgal.h"
 struct SCCResult {
   parlay::sequence<uintV> component_ids;
   size_t num_components;
@@ -19,7 +19,6 @@ struct SCCResult {
 };
 
 namespace scc_detail {
-
   inline std::pair<size_t, size_t> CountComponents(
       const parlay::sequence<uintV>& ids) {
     if (ids.empty()) return {0, 0};
@@ -123,8 +122,25 @@ SCCResult TemporalSCC_Tarjan(const GraphT& G, const std::vector<PredT>& preds) {
 
   return SCCResult{std::move(comp), num_components, largest, 1};
 }
+template <class GraphT, class EdgeT, class PredT>
+SCCResult TemporalSCC_PASGAL(const GraphT& G, const std::vector<PredT>& preds) {
+  const uintV n = G.num_vertices();
+  if (n == 0) return {{}, 0, 0, 0};
 
+  auto H = scc_detail::BuildDirectedCSR<GraphT, EdgeT, PredT>(G, preds);
+
+  auto labels = scc_pasgal::RunPasgalSCC(H);
+
+  auto comp = parlay::tabulate<uintV>(n, [&](size_t i) {
+    return static_cast<uintV>(labels[i] & scc_pasgal::SCC::VAL_MASK);
+  });
+
+  auto [num_components, largest] = scc_detail::CountComponents(comp);
+
+  return SCCResult{std::move(comp), num_components, largest, 1};
+}
 template <class GraphT, class EdgeT, class PredT>
 SCCResult TemporalSCC(const GraphT& G, const std::vector<PredT>& preds) {
-  return TemporalSCC_Tarjan<GraphT, EdgeT, PredT>(G, preds);
+  //return TemporalSCC_Tarjan<GraphT, EdgeT, PredT>(G, preds);
+  return TemporalSCC_PASGAL<GraphT, EdgeT, PredT>(G, preds);
 }

@@ -137,3 +137,4 @@ void RunIntervalStaticSSSPBenchmark(const IvGraph& G,int32_t ts_start, int32_t t
               << " iters=" << last_iters
               << " extract_s=" << extract_time << "\n";
 }
+              

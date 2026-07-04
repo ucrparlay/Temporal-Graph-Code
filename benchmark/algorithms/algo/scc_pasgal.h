@@ -29,6 +29,104 @@
 #include "algorithms/bench_common.h"
 #include "hashbag.h"
 
+namespace scc_detail {
+  struct DirectedCSR {
+    uintV n;
+    size_t m;
+    parlay::sequence<size_t> out_offsets;
+    parlay::sequence<uintV> out_edges;
+    parlay::sequence<size_t> in_offsets;
+    parlay::sequence<uintV> in_edges;
+  };
+ template <class GraphT, class EdgeT, class PredT>
+  DirectedCSR BuildDirectedCSR(const GraphT& G, const std::vector<PredT>& preds) {
+    const uintV n = G.num_vertices();
+
+    DirectedCSR H;
+    H.n = n;
+    H.m = 0;
+
+    H.out_offsets = parlay::sequence<size_t>(static_cast<size_t>(n) + 1, 0);
+    H.in_offsets = parlay::sequence<size_t>(static_cast<size_t>(n) + 1, 0);
+
+    if (n == 0) return H;
+
+    VertexSet all = AllVertices(n);
+
+    parlay::sequence<size_t> out_deg(n, 0);
+
+    std::vector<std::atomic<size_t>> in_deg(n);
+    parlay::parallel_for(0, n, [&](size_t i) {
+      in_deg[i].store(0, std::memory_order_relaxed);
+    });
+
+    // Pass 1
+    G.vertex_map(all, [&](uintV u) {
+      auto edges = G.get_edges(u, preds);
+
+      std::atomic<size_t> local_out{0};
+
+      G.edge_map(edges, [&](const EdgeT& e) {
+        uintV v = e.v;
+        if (v < n) {
+          local_out.fetch_add(1, std::memory_order_relaxed);
+          in_deg[v].fetch_add(1, std::memory_order_relaxed);
+        }
+        return 0;
+      });
+
+      out_deg[u] = local_out.load(std::memory_order_relaxed);
+      return 0;
+    });
+
+    // Prefix sums. 
+    H.out_offsets[0] = 0;
+    H.in_offsets[0] = 0;
+
+    for (uintV u = 0; u < n; ++u) {
+      H.out_offsets[static_cast<size_t>(u) + 1] =
+          H.out_offsets[u] + out_deg[u];
+
+      H.in_offsets[static_cast<size_t>(u) + 1] =
+          H.in_offsets[u] + in_deg[u].load(std::memory_order_relaxed);
+    }
+
+    H.m = H.out_offsets[n];
+
+    H.out_edges = parlay::sequence<uintV>::uninitialized(H.m);
+    H.in_edges = parlay::sequence<uintV>::uninitialized(H.m);
+
+    std::vector<std::atomic<size_t>> in_cursor(n);
+    parlay::parallel_for(0, n, [&](size_t i) {
+      in_cursor[i].store(H.in_offsets[i], std::memory_order_relaxed);
+    });
+
+    // Pass 2
+    G.vertex_map(all, [&](uintV u) {
+      auto edges = G.get_edges(u, preds);
+
+      std::atomic<size_t> out_cursor{H.out_offsets[u]};
+
+      G.edge_map(edges, [&](const EdgeT& e) {
+        uintV v = e.v;
+        if (v < n) {
+          size_t out_pos = out_cursor.fetch_add(1, std::memory_order_relaxed);
+          H.out_edges[out_pos] = v;
+
+          size_t in_pos = in_cursor[v].fetch_add(1, std::memory_order_relaxed);
+          H.in_edges[in_pos] = u;
+        }
+        return 0;
+      });
+
+      return 0;
+    });
+
+    return H;
+  }
+}
+
+
 namespace scc_pasgal {
 
 using NodeId = uintV;
