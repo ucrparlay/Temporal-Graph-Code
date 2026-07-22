@@ -141,6 +141,6 @@ SCCResult TemporalSCC_PASGAL(const GraphT& G, const std::vector<PredT>& preds) {
 }
 template <class GraphT, class EdgeT, class PredT>
 SCCResult TemporalSCC(const GraphT& G, const std::vector<PredT>& preds) {
-  //return TemporalSCC_Tarjan<GraphT, EdgeT, PredT>(G, preds);
+ // return TemporalSCC_Tarjan<GraphT, EdgeT, PredT>(G, preds);
   return TemporalSCC_PASGAL<GraphT, EdgeT, PredT>(G, preds);
 }

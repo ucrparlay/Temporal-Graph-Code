@@ -65,3 +65,7 @@ target_link_libraries(convert_to_bin_direct gflags::gflags)
 
 add_executable(convert_to_month baselines/window-CC/convert_to_month.cpp)
 target_link_libraries(convert_to_month gflags::gflags)
+
+
+add_executable(bin2timestamp baselines/window-CC/bin2timestamp.cpp)
+target_link_libraries(bin2timestamp gflags::gflags)
