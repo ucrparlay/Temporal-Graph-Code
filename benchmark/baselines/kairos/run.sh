@@ -18,6 +18,14 @@ export NUMEXPR_NUM_THREADS=48
    --sources_file=/home/phwang/Temporal-Graph-Code/benchmark/baselines/kairos/sx-stackoverflow1.top100.outdeg.txt \
    --num_sources=100 \
    --rounds=3 --warmup_rounds=1 --bidirectional=true
+#995
+    ./run \
+   --graph_type=interval --graph_name=sx-stackoverflow1 \
+   --input=/data/phwang/dataset/sx-stackoverflow1.iv.tsv --format=iv_tsv \
+   --ts_start=1456618568 --ts_end=1456618568\
+   --sources_file=/home/phwang/Temporal-Graph-Code/benchmark/baselines/kairos/sx-stackoverflow1.top100.outdeg.txt \
+   --num_sources=100 \
+   --rounds=3 --warmup_rounds=1 --bidirectional=true
 
  ./run \
    --graph_type=interval --graph_name=bitcoin-temporal1 \
