@@ -11,21 +11,25 @@ export MKL_NUM_THREADS=48
 export OPENBLAS_NUM_THREADS=48
 export NUMEXPR_NUM_THREADS=48
 
+#  1445280659 
+
+#  1456074910 
+
  ./run \
-   --graph_type=interval --graph_name=sx-stackoverflow1 \
-   --input=/data/phwang/dataset/sx-stackoverflow1.iv.tsv --format=iv_tsv \
-   --ts_start=1449870285 --ts_end=1449870285 \
-   --sources_file=/home/phwang/Temporal-Graph-Code/benchmark/baselines/kairos/sx-stackoverflow1.top100.outdeg.txt \
+   --graph_type=timestamp --graph_name=sx-stackoverflow \
+   --input=/data3/phwang/tgdb/sx-stackoverflow.txt --format=txt \
+   --ts_start=1445280659  --ts_end=1457273438 \
+   --sources_file=/data3/phwang/tgdb/sources.txt \
    --num_sources=100 \
-   --rounds=3 --warmup_rounds=1 --bidirectional=true
+   --rounds=3 --warmup_rounds=1 --bidirectional=false
 #995
     ./run \
    --graph_type=interval --graph_name=sx-stackoverflow1 \
    --input=/data/phwang/dataset/sx-stackoverflow1.iv.tsv --format=iv_tsv \
-   --ts_start=1456618568 --ts_end=1456618568\
-   --sources_file=/home/phwang/Temporal-Graph-Code/benchmark/baselines/kairos/sx-stackoverflow1.top100.outdeg.txt \
+   --ts_start=1456074910  --ts_end=1456074910 \
+   --sources_file=/data3/phwang/tgdb/sources.txt   \
    --num_sources=100 \
-   --rounds=3 --warmup_rounds=1 --bidirectional=true
+   --rounds=3 --warmup_rounds=1 --bidirectional=false
 
  ./run \
    --graph_type=interval --graph_name=bitcoin-temporal1 \
@@ -82,4 +86,4 @@ export NUMEXPR_NUM_THREADS=48
 
 #kairos bfs   t1_time_s=1.9    t24_time_s=0.4
 #kairos cc    t1_time_s=3.99   t24_time_s=0.2
-#kairos kcore t1_time_s=32.4   t24_time_s=4.2
+#kairos kcore t1_time_s=32.4   t24_time_s=4.2sx-stackoverflow1.top100.outdeg.txt
