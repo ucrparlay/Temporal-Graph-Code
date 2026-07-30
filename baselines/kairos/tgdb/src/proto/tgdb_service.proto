@@ -1,0 +1,136 @@
+syntax = "proto3";
+
+// TODO: Better package name.
+option java_multiple_files = true;
+option java_package = "edu.mit.csail.tgdb";
+option java_outer_classname = "TGDBStoreServiceProto";
+option objc_class_prefix = "TGDBStoreService";
+
+// For <key,value> pairs as Vertex properties.
+import "google/protobuf/struct.proto";
+
+package tgdb_service;
+
+// =============================================================================
+// Implements both LinkStore and NodeStore APIs for LinkBench. See:
+//
+// https://github.com/mdcallag/linkbench/blob/master/src/main/java/com/facebook/LinkBench/LinkStore.java
+// https://github.com/mdcallag/linkbench/blob/master/src/main/java/com/facebook/LinkBench/NodeStore.java
+// =============================================================================
+service TGDBStore {
+  // ---------- NodeStore API ----------
+  // Adds a new node object to the database.
+  rpc AddVertex(AddVertexRequest) returns (AddVertexResponse) {}
+
+  // Adds multiple nodes to the database (bulk load).
+  rpc AddVertices(AddVerticesRequest) returns (AddVerticesResponse) {}
+
+  // Lookup using id and type.
+  rpc GetVertex(GetVertexRequest) returns (GetVertexResponse) {}
+
+  // ---------- LinkStore API ----------
+  // Initialize the link store object.
+  rpc Initialize(InitializeRequest) returns (InitializeResponse) {}
+
+  // Do any cleanup. After this is called, store won't be reused.
+  rpc Close(CloseRequest) returns (CloseResponse) {}
+
+  // Invoked when an error happens in case connection needs to be cleaned up,
+  // reset, reopened, etc.
+  rpc ClearErrors(ClearErrorsRequest) returns (ClearErrorsResponse) {}
+
+  // Add edge to the store. If already exists, update with new data.
+  rpc AddEdge(AddEdgeRequest) returns (AddEdgeResponse) {}
+
+  // Bulk add.
+  rpc AddEdges(AddEdgesRequest) returns (AddEdgesResponse) {}
+
+  // Lookup using src_id, type, dst_id.
+  rpc GetEdge(GetEdgeRequest) returns (GetEdgeResponse) {}
+
+  // Lookup multiple edges: same as getEdge, but retrieve multiple ids.
+  rpc GetEdges(GetEdgesRequest) returns (GetEdgesResponse) {}
+
+  // Lookup using just src_id, type.  Edges are returned in descending order of
+  // time.
+  rpc GetEdgesBySrcId(GetEdgesBySrcIdRequest)
+      returns (GetEdgesBySrcIdResponse) {}
+}
+
+message AddVertexRequest { Vertex vertex = 1; }
+message AddVertexResponse {}
+
+message AddVerticesRequest { repeated Vertex vertices = 1; }
+message AddVerticesResponse {}
+
+message GetVertexRequest {
+  int64 id = 1;
+
+  // XXX: linkbench defines type as int for nodes, and as long for links (yuck).
+  int32 type = 2;
+}
+message GetVertexResponse { Vertex vertex = 1; }
+
+message InitializeRequest {}
+message InitializeResponse {}
+
+message CloseRequest {}
+message CloseResponse {}
+
+message ClearErrorsRequest {}
+message ClearErrorsResponse {}
+
+message AddEdgeRequest { Edge edge = 1; }
+message AddEdgeResponse {}
+
+message AddEdgesRequest { repeated Edge edges = 1; }
+message AddEdgesResponse {}
+
+message GetEdgeRequest {
+  int64 src_id = 1;
+  int64 type = 2;
+  int64 dst_id = 3;
+}
+message GetEdgeResponse { Edge edge = 1; }
+
+message GetEdgesRequest {
+  int64 src_id = 1;
+  int64 type = 2;
+
+  // Multiple matches.
+  repeated int64 dst_ids = 3;
+}
+message GetEdgesResponse { repeated Edge edges = 1; }
+
+message GetEdgesBySrcIdRequest {
+  int64 src_id = 1;
+  int64 type = 2;
+}
+message GetEdgesBySrcIdResponse {
+  // Multiple matches.
+  repeated int64 dst_ids = 1;
+}
+
+message Vertex {
+  int64 id = 1;
+
+  // XXX: linkbench defines type as int for nodes, and as long for links (yuck).
+  int32 type = 2;
+
+  // NOTE: we don't support temporal queries on vertices. This time field is
+  // from linkbench.
+  //
+  // XXX: linkbench defines time as int for nodes, and as long for links (yuck).
+  int32 time = 3;
+
+  google.protobuf.Struct properties = 4;
+}
+
+message Edge {
+  int64 src_id = 1;
+  int64 type = 2;
+  int64 dst_id = 3;
+  int64 start_time = 4;
+  int64 end_time = 5;
+  google.protobuf.Struct properties = 6;
+}
