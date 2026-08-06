@@ -15,12 +15,12 @@
 # month = nov,
 # }
 
-d=/data-hdd/tgdb/temporal_nets/twitter-cache
+d=/data3/phwang/tgdb/twitter
 # Uncomment to download (only one of the files below):
 wget https://ftp.pdl.cmu.edu/pub/datasets/twemcacheWorkload/open_source/cluster1.6.zst -P $d
 
 ## Uncompress twitter cache trace file.
-sudo apt install -y zstd
+#sudo apt install -y zstd
 cd $d
 unzstd cluster1.6.zst
 cd -
@@ -50,11 +50,27 @@ out=$f.snap2
 # We assume each edge lasted 10 units. We also assume unit weight for each
 # edge so that we can convert the file to wghTemporalGraph Ligra adjacency
 # list format.
-awk '$0=$1" "$2" "1" "$3" "$3+10' $f > $out
+MAX_T=$(awk 'BEGIN{m=0} {if($3>m)m=$3} END{print m}' "$f")
+
+echo "Global max timestamp = $MAX_T"
+
+awk -v MAX_T="$MAX_T" '
+BEGIN {
+    srand(1)
+}
+{
+    start = $3
+
+    # end uniformly sampled from [start, MAX_T]
+    end = start + int(rand() * (MAX_T - start + 1))
+
+    print $1, $2, 1, start, end
+}
+' "$f" > "$out"
 # NOTE: Assumes g:jmftrindade/ligra.git is available locally and util binaries
 # are built (cd ligra/utils && make).
-$HOME/ligra/utils/wghTemporalSNAPtoAdj $out $out.ligra  # asymmetric
-$HOME/ligra/utils/wghTemporalSNAPtoAdj -s $out $out.ligra.symmetric
+/home/phwang/Temporal-Graph-Code/baselines/kairos/kairos-tools/wghTemporalSNAPtoAdj $out $out.ligra  # asymmetric
+/home/phwang/Temporal-Graph-Code/baselines/kairos/kairos-tools/wghTemporalSNAPtoAdj -s $out $out.ligra.symmetric
 
 f=$out
 o=tgdb_exp_cfg.csv

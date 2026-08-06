@@ -10,11 +10,11 @@
 #http://transportnetworks.cs.aalto.fi/webviz/ (live demo of code in github above)
 #https://www.youtube.com/watch?v=JaDrBE45hro&feature=youtu.be&t=19 (video on how to use live demo)
 
-d="/data/tgdb/temporal_nets/transportation"
+d="/data3/phwang/tgdb/transportation"
 
 # Uncomment to download:
 echo "Downloading..."
-wget http://transportnetworks.cs.aalto.fi/data/city_extracts/all.zip -P $d
+wget -O "$d/all.zip" "https://zenodo.org/records/1133858/files/all.zip?download=1"
 
 # Working dir.
 cd $d
@@ -22,9 +22,9 @@ cd $d
 # Uncomment to preprocess:
 echo "Preprocessing..."
 unzip all.zip
-find . -type f -not -name '*temporal*week*' -delete  # we don't need these...
-f=$d/all-network_temporal_week.csv
-awk 'FNR>1' */network_temporal_week.csv > $f  # everything but the first line of each
+#find . -type f -not -name '*temporal*' -delete  # we don't need these...
+f=$d/all-network_temporal.csv
+awk 'FNR>1' */network_temporal.csv > $f  # everything but the first line of each
 
 out=$f.snap
 echo "processing $f, saving as $out..."
@@ -46,8 +46,8 @@ mv $out.tmp $out
 
 # NOTE: Assumes g:jmftrindade/ligra.git is available locally and util binaries
 # are built (cd ligra/utils && make).
-$HOME/ligra/utils/wghTemporalSNAPtoAdj $out $out.ligra  # asymmetric
-$HOME/ligra/utils/wghTemporalSNAPtoAdj -s $out $out.ligra.symmetric
+/home/phwang/Temporal-Graph-Code/baselines/kairos/kairos-tools/wghTemporalSNAPtoAdj $out $out.ligra  # asymmetric
+/home/phwang/Temporal-Graph-Code/baselines/kairos/kairos-tools/wghTemporalSNAPtoAdj -s $out $out.ligra.symmetric
 
 f=$out
 o=tgdb_exp_cfg.csv

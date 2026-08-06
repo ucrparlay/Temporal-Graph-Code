@@ -7,9 +7,160 @@
 #include "algorithms/static/static_common.h"
 #include "bfs_core.h"
 #include "hashbag.h"
+template <class GraphT, class EdgeT, class PredT>
+size_t TemporalBFS(
+    uintV source,
+    const GraphT& G,
+    const std::vector<PredT>& preds,
+    bool enable_pull = false,
+    size_t sparse_threshold = 20) {
+
+  const uintV n = G.num_vertices();
+  if (source >= n) return 0;
+  if (n == 0) return 0;
+
+  constexpr uintV INF = std::numeric_limits<uintV>::max();
+
+  // dist[v] == INF: unvisited
+  // dist[v] == k: discovered at BFS level k
+  //
+  // Push uses atomic CAS on dist.
+  // Pull gives each v a unique owner, so direct writes are safe.
+  auto dist = parlay::sequence<uintV>(n, INF);
+  dist[source] = 0;
+
+  VertexSet frontier(1, source);
+
+  // Reused by every push round. At most n vertices can be inserted because
+  // dist CAS guarantees that every vertex is successfully discovered once.
+  hashbag<uintV> next_bag(std::max<size_t>((size_t)n, 1));
+
+  // Temporary storage used by hashbag::pack_into().
+  auto packed_frontier =
+      parlay::sequence<uintV>::uninitialized((size_t)n);
+
+  size_t visited_cnt = 1;
+  uintV level = 0;
+
+  while (!frontier.empty()) {
+    const uintV next_level = level + 1;
+
+    /*
+     * Same high-level heuristic:
+     *     sparse iff frontier_size * sparse_threshold < n
+     * Avoid multiplication overflow by rewriting it as a division.
+     */
+    const size_t dense_cutoff =
+        ((size_t)n + sparse_threshold - 1) / sparse_threshold;
+
+    const bool use_push =
+        !enable_pull || frontier.size() < dense_cutoff;
+
+    VertexSet next;
+
+    if (use_push) {
+      // Sparse top-down / push
+
+      next_bag.clear();
+
+      parlay::parallel_for(
+          0, frontier.size(),
+          [&](size_t i) {
+            const uintV u = frontier[i];
+
+            G.for_each_edge(
+                u, preds,
+                [&](const EdgeT& e) {
+                  const uintV v = e.v;
+
+                  // Optional robustness against malformed graph data.
+                  if (v >= n) return;
+
+                  /*
+                   * The initial non-atomic load is only an optimization.
+                   *
+                   * Correctness comes from atomic_compare_and_swap:
+                   * exactly one thread can change INF -> next_level.
+                   */
+                  if (dist[v] == INF &&
+                      atomic_compare_and_swap(
+                          &dist[v], INF, next_level)) {
+                    next_bag.insert(v);
+                  }
+                });
+          });
+
+      const size_t next_size =
+          next_bag.pack_into(parlay::make_slice(packed_frontier));
+
+      // Materialize only the successfully discovered vertices.
+      next = parlay::tabulate<uintV>(
+          next_size,
+          [&](size_t i) {
+            return packed_frontier[i];
+          });
+
+    } else {
+      // Dense bottom-up / pull
+      //
+      // This is correct only when the temporal graph's adjacency is
+      // symmetric, or when get/for_each_edge(v) provides incoming edges.
+      //
+      // For an ordinary directed graph storing only outgoing edges,
+      // this pull implementation is not correct.
+
+      auto candidates =
+          parlay::tabulate<uintV>(
+              (size_t)n,
+              [&](size_t vv) -> uintV {
+                const uintV v = (uintV)vv;
+
+                if (dist[v] != INF) {
+                  return kNoVertex;
+                }
+
+                bool found_parent = false;
+
+                G.for_each_edge(
+                    v, preds,
+                    [&](const EdgeT& e) {
+                      if (found_parent) return;
+
+                      const uintV u = e.v;
+                      if (u < n && dist[u] == level) {
+                        found_parent = true;
+                      }
+                    });
+
+                if (found_parent) {
+                  /*
+                   * Each parlay iteration owns exactly one v, so no other
+                   * iteration writes dist[v] in this pull round.
+                   */
+                  dist[v] = next_level;
+                  return v;
+                }
+
+                return kNoVertex;
+              });
+
+      next = parlay::filter(
+          candidates,
+          [](uintV v) {
+            return v != kNoVertex;
+          });
+    }
+
+    visited_cnt += next.size();
+    frontier = std::move(next);
+    level = next_level;
+  }
+
+  return visited_cnt;
+}
 
 template <class GraphT, class EdgeT, class PredT>
-size_t TemporalBFS(uintV source, const GraphT& G,
+size_t TemporalBFS_old(uintV source, const GraphT& G,
                    const std::vector<PredT>& preds) {
   uintV n = G.num_vertices();
   auto visited = parlay::tabulate<std::atomic<bool>>(
@@ -45,7 +196,7 @@ size_t TemporalBFS(uintV source, const GraphT& G,
 template <class GraphT, class EdgeT, class PredT>
 size_t TemporalBFS_StreamingHybrid(uintV source, const GraphT& G,
                                    const std::vector<PredT>& preds,
-                                   int64_t degree_threshold_flag) {
+                                   int64_t degree_threshold_flag=256) {
   const uintV n = G.num_vertices();
   if (source >= n) return 0;
 

@@ -18,7 +18,7 @@
 #  eprint = {https://www.worldscientific.com/doi/pdf/10.1142/9781786345646_001},
 #}
 
-d=/data-hdd/tgdb/temporal_nets/netflow
+d=/data3/phwang/tgdb/netflow
 ## Go to https://csr.lanl.gov/data/2017/ to get a new valid URL.
 #
 # Update (Dec 2023): the URL generated there doesn't work! However, the direct link
@@ -56,8 +56,8 @@ echo "Top 100 in-degree vertices saved under $indeg.\n"
 
 # NOTE: Assumes g:jmftrindade/ligra.git is available locally and util binaries
 # are built (cd ligra/utils && make).
-$HOME/ligra/utils/wghTemporalSNAPtoAdj $out $out.ligra  # asymmetric
-$HOME/ligra/utils/wghTemporalSNAPtoAdj -s $out $out.ligra.symmetric
+/home/phwang/Temporal-Graph-Code/baselines/kairos/kairos-tools/wghTemporalSNAPtoAdj $out $out.ligra  # asymmetric
+/home/phwang/Temporal-Graph-Code/baselines/kairos/kairos-tools/wghTemporalSNAPtoAdj -s $out $out.ligra.symmetric
 
 f=$out
 o=tgdb_exp_cfg.csv

@@ -22,20 +22,30 @@ export NUMEXPR_NUM_THREADS=48
    --sources_file=/data3/phwang/tgdb/sources.txt \
    --num_sources=100 \
    --rounds=3 --warmup_rounds=1 --bidirectional=false
-#995
+#interval
     ./run \
-   --graph_type=interval --graph_name=sx-stackoverflow1 \
-   --input=/data/phwang/dataset/sx-stackoverflow1.iv.tsv --format=iv_tsv \
-   --ts_start=1456074910  --ts_end=1456074910 \
-   --sources_file=/data3/phwang/tgdb/sources.txt   \
+   --graph_type=interval --graph_name=sx-stackoverflow \
+   --input=/data3/phwang/tgdb/stackoverflow/sx-stackoverflow.iv.tsv  --format=iv_tsv \
+   --ts_start=1445288153  --ts_end=1445288153 \
+   --sources_file=/data3/phwang/tgdb/stackoverflow/source.txt   \
    --num_sources=100 \
-   --rounds=3 --warmup_rounds=1 --bidirectional=false
+   --rounds=3 --warmup_rounds=1 --bidirectional=true --modes=static
 
  ./run \
    --graph_type=interval --graph_name=bitcoin-temporal1 \
    --input=/data/phwang/dataset/bitcoin-temporal1.iv.tsv --format=iv_tsv \
    --ts_start=1453094560 --ts_end=1453094560 \
    --sources_file=/home/phwang/Temporal-Graph-Code/benchmark/baselines/kairos/bitcoin-temporal1.top100.outdeg.txt \
+   --num_sources=100 \
+   --rounds=3 --warmup_rounds=1 --bidirectional=true
+
+
+   #interval
+    ./run \
+   --graph_type=interval --graph_name=bitcoin \
+   --input=/data3/phwang/tgdb/bitcoin/bitcoin.iv.tsv  --format=iv_tsv \
+   --ts_start=1443868812  --ts_end=1443868812  \
+   --sources_file=/data3/phwang/tgdb/bitcoin/source.txt   \
    --num_sources=100 \
    --rounds=3 --warmup_rounds=1 --bidirectional=true
 
@@ -48,6 +58,16 @@ export NUMEXPR_NUM_THREADS=48
    --num_sources=100 \
    --rounds=3 --warmup_rounds=1 --bidirectional=true
 
+ #interval
+    ./run \
+   --graph_type=interval --graph_name=reddit \
+   --input=/data3/phwang/tgdb/reddit/reddit.iv.tsv  --format=iv_tsv \
+   --ts_start=1435744019   --ts_end=1435744019  \
+   --sources_file=/data3/phwang/tgdb/reddit/source.txt   \
+   --num_sources=100 \
+   --rounds=3 --warmup_rounds=1 --bidirectional=true --modes=static
+
+  
 #sx-stackoverflow
 
 #[extract] n=6024271 m=9095207 extract_s=0.0992966

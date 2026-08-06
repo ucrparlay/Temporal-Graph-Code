@@ -554,8 +554,8 @@ inline std::vector<BfsSourceResult> RunBfsAcrossSources(
       auto t0 = Clock::now();
       (void)bfs_fn(src);
       auto t1 = Clock::now();
-      std::cout << tag << " source=" << src << " warmup=" << w
-                << " time_s=" << SecondsSince(t0, t1) << "\n";
+   //   std::cout << tag << " source=" << src << " warmup=" << w
+    //            << " time_s=" << SecondsSince(t0, t1) << "\n";
     }
     // Timed rounds
     double total_time = 0.0;
@@ -567,13 +567,13 @@ inline std::vector<BfsSourceResult> RunBfsAcrossSources(
       double elapsed = SecondsSince(t0, t1);
       total_time += elapsed;
       last_reached = reached;
-      std::cout << tag << " source=" << src << " round=" << r
-                << " reached=" << reached << " time_s=" << elapsed << "\n";
+     // std::cout << tag << " source=" << src << " round=" << r
+       //         << " reached=" << reached << " time_s=" << elapsed << "\n";
     }
     double avg = (FLAGS_rounds > 0) ? (total_time / FLAGS_rounds) : 0.0;
-    std::cout << tag << " source=" << src
-              << " source_avg_time_s=" << avg
-              << " reached=" << last_reached << "\n";
+ //   std::cout << tag << " source=" << src
+   //           << " source_avg_time_s=" << avg
+     //         << " reached=" << last_reached << "\n";
     results.push_back({src, last_reached, avg});
   }
   return results;

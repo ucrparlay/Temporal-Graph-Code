@@ -65,7 +65,8 @@ void RunIntervalTemporalBFSBenchmark(const IvGraph& G,
 
     auto results = RunBfsAcrossSources(
         "[temporal_bfs]", sources, [&](uintV src) -> size_t {
-            return TemporalBFS<IvGraph, IvEdge, IvPred>(src, G, preds);
+           // return TemporalBFS_StreamingHybrid<IvGraph, IvEdge, IvPred>(src, G, preds, 128);
+            return TemporalBFS<IvGraph, IvEdge, IvPred>(src, G, preds,true);
         });
 
     ReportTopKBfs("[temporal_bfs]", results, FLAGS_top_sources);

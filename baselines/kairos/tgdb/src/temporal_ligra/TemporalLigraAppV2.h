@@ -44,13 +44,20 @@ class TemporalEdgeMapV2 {
     // of the box (-INF, end_time] x [start_time, end_time+1).
 
     // clang-format off
-    t_graph_.ApplyFunctionOutgoingEdges(
+//    t_graph_.ApplyFunctionOutgoingEdges(
+  //      i,                  /* src_id*/
+    //    f,                  /* function */
+      //  g,                  /* graph */
+     //   f.QueryEndTime,     /* max_heap */
+     //   f.QueryStartTime,   /* min_BST */
+     //   f.QueryEndTime + 1  /* max_BST */);
+        t_graph_.ApplyFunctionOutgoingEdges(
         i,                  /* src_id*/
         f,                  /* function */
         g,                  /* graph */
-        f.QueryEndTime,     /* max_heap */
-        f.QueryStartTime,   /* min_BST */
-        f.QueryEndTime + 1  /* max_BST */);
+        f.QueryStartTime,     /* max_heap */
+        f.QueryEndTime,   /* min_BST */
+        1999999999 /* max_BST */);
     // clang-format on
   }
 
@@ -72,11 +79,16 @@ class TemporalEdgeMapV2 {
     // of the box (-INF, end_time] x [start_time, end_time+1).
 
     // clang-format off
-    auto out_edges = t_graph_.QueryOutgoingEdges(
+    //auto out_edges = t_graph_.QueryOutgoingEdges(
+    //  i                   /* src_id */,
+    //  f.QueryEndTime      /* max_heap */,
+    //  f.QueryStartTime    /* min_BST */,
+     // f.QueryEndTime + 1  /* max_BST */);
+     auto out_edges = t_graph_.QueryOutgoingEdges(
       i                   /* src_id */,
-      f.QueryEndTime      /* max_heap */,
-      f.QueryStartTime    /* min_BST */,
-      f.QueryEndTime + 1  /* max_BST */);
+      f.QueryStartTime      /* max_heap */,
+      f.QueryEndTime    /* min_BST */,
+      1999999999  /* max_BST */);
     // clang-format on
 
     // Inline version of vertex::decodeOutNgh that uses the PST query results:
@@ -123,15 +135,22 @@ class TemporalEdgeMapV2 {
       // We have vertex degree large enough to use the index...
       if (d >= t_graph_.MinDegreeCutoff() &&
           t_graph_.ShouldUseInIndex(v_id, f.QueryStartTime,
-                                    f.QueryEndTime + 1)) {
+                                    f.QueryEndTime)) {
         // clang-format off
-        t_graph_.ApplyFunctionIncomingEdges(
-          v_id,               /* dest_id */
-          f,                  /* function */
-          g,                  /* graph */
-          f.QueryEndTime,     /* max_heap */
-          f.QueryStartTime,   /* min_BST */
-          f.QueryEndTime + 1  /* max_BST */);
+        //t_graph_.ApplyFunctionIncomingEdges(
+        //  v_id,               /* dest_id */
+         // f,                  /* function */
+         // g,                  /* graph */
+       //   f.QueryEndTime,     /* max_heap */
+          //f.QueryStartTime,   /* min_BST */
+          //f.QueryEndTime + 1  /* max_BST */);
+          t_graph_.ApplyFunctionIncomingEdges(
+            v_id,               /* dest_id */
+            f,                  /* function */
+            g,                  /* graph */
+            f.QueryStartTime,     /* max_heap */
+            f.QueryEndTime,   /* min_BST */
+            1999999999/* max_BST */);
         // clang-format on
       } else {
         // Otherwise we go with CSR.
@@ -280,7 +299,7 @@ class TemporalEdgeMapV2 {
 
           if (d >= t_graph_.MinDegreeCutoff() &&
               t_graph_.ShouldUseOutIndex(i, f.QueryStartTime,
-                                         f.QueryEndTime + 1)) {
+                                         f.QueryEndTime)) {
             indexDecodeOutNgh(i, f, g);
           } else {
             // Otherwise we go with regular scan over all outgoing edges that
@@ -306,7 +325,7 @@ class TemporalEdgeMapV2 {
 
           if (d >= t_graph_.MinDegreeCutoff() &&
               t_graph_.ShouldUseOutIndex(i, f.QueryStartTime,
-                                         f.QueryEndTime + 1)) {
+                                         f.QueryEndTime )) {
             // std::cerr << "-> picked index!" << std::endl;
             indexDecodeOutNgh(i, f, g);
           } else {
@@ -404,7 +423,7 @@ class TemporalEdgeMapV2 {
       }
     } else {
       auto g = get_emsparse_nooutput_gen<data>();
-      std::cerr << "->> temporalEdgeMapSparse without output" << std::endl;
+    //  std::cerr << "->> temporalEdgeMapSparse without output" << std::endl;
       cilk_for(size_t i = 0; i < m; i++) {
         uintT v = indices.vtx(i);
         vertex vert = frontier_vertices[i];

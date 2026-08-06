@@ -14,7 +14,7 @@
 #  year={2019}
 #}
 
-d=/data/tgdb/temporal_nets/reddit-reply
+d=/data3/phwang/tgdb/reddit
 if [ ! -d "$d" ]; then
   mkdir $d
 fi
@@ -23,11 +23,11 @@ fi
 cd $d
 
 # Uncomment to download:
-#pip install gdown
-#gdown https://drive.google.com/uc?id=1JCiDApvzOml1adq1tKUiWe8KsBmqarbM
-#unzip temporal-reddit-reply.zip
-#mv temporal-reddit-reply/temporal-reddit-reply.txt .
-#rm -rf temporal-reddit-reply/
+pip install gdown
+gdown https://drive.google.com/uc?id=1JCiDApvzOml1adq1tKUiWe8KsBmqarbM
+unzip temporal-reddit-reply.zip
+mv temporal-reddit-reply/temporal-reddit-reply.txt .
+rm -rf temporal-reddit-reply/
 
 f=$d/temporal-reddit-reply.txt
 out=$f.snap
@@ -46,12 +46,31 @@ echo "Top 100 in-degree vertices saved under $indeg.\n"
 # We assume each edge lasted 10 units. We also assume unit weight for each
 # edge so that we can convert the file to wghTemporalGraph Ligra adjacency
 # list format.
-awk '$0=$1" "$2" "1" "$3" "$3+10' $f > $out
+# This dataset doesn't have an end_time.
+# Generate an interval by sampling the duration from a uniform distribution.
+
+MAX_T=$(awk 'BEGIN{m=0} {if($3>m)m=$3} END{print m}' "$f")
+
+echo "Global max timestamp = $MAX_T"
+
+awk -v MAX_T="$MAX_T" '
+BEGIN {
+    srand(1)
+}
+{
+    start = $3
+
+    # end uniformly sampled from [start, MAX_T]
+    end = start + int(rand() * (MAX_T - start + 1))
+
+    print $1, $2, 1, start, end
+}
+' "$f" > "$out"
 
 # NOTE: Assumes g:jmftrindade/ligra.git is available locally and util binaries
 # are built (cd ligra/utils && make).
-$HOME/ligra/utils/wghTemporalSNAPtoAdj $out $out.ligra  # asymmetric
-$HOME/ligra/utils/wghTemporalSNAPtoAdj -s $out $out.ligra.symmetric
+/home/phwang/Temporal-Graph-Code/baselines/kairos/kairos-tools/wghTemporalSNAPtoAdj $out $out.ligra  # asymmetric
+/home/phwang/Temporal-Graph-Code/baselines/kairos/kairos-tools/wghTemporalSNAPtoAdj -s $out $out.ligra.symmetric
 
 f=$out
 o=tgdb_exp_cfg.csv

@@ -546,13 +546,21 @@ class TemporalGraphV2 {
     }
 
     // x is start time: [start_time, end_time], or [start_time, end_time+1)
-    Timestamp x_start = start_time;
+   /* Timestamp x_start = start_time;
     Timestamp x_end = end_time + 1;
 
     // y is duration, and goes from 0 (min_duration) to query duration (end_time
     // - start_time). In other words: [0, duration + 1)
     Timestamp y_start = 0;
-    Timestamp y_end = (end_time - start_time) + 1;
+    Timestamp y_end = (end_time - start_time) + 1;*/
+      Timestamp x_start = 0;
+      Timestamp x_end = start_time + 1;
+
+      // y is duration, and goes from 0 (min_duration) to query duration
+      // (end_time
+      // - start_time). In other words: [0, duration + 1)
+      Timestamp y_start = end_time;
+      Timestamp y_end = 1999999999;
 
     // It is only worthwhile to use the index if a low enough number of edges
     // satisfies the query.
@@ -629,13 +637,21 @@ class TemporalGraphV2 {
     }
 
     // x is start time: [start_time, end_time], or [start_time, end_time+1)
-    Timestamp x_start = start_time;
+    /*Timestamp x_start = start_time;
     Timestamp x_end = end_time + 1;
 
     // y is duration, and goes from 0 (min_duration) to query duration (end_time
     // - start_time). In other words: [0, duration + 1)
     Timestamp y_start = 0;
-    Timestamp y_end = (end_time - start_time) + 1;
+    Timestamp y_end = (end_time - start_time) + 1;*/
+    Timestamp x_start = 0;
+      Timestamp x_end = start_time + 1;
+
+      // y is duration, and goes from 0 (min_duration) to query duration
+      // (end_time
+      // - start_time). In other words: [0, duration + 1)
+      Timestamp y_start = end_time;
+      Timestamp y_end = 1999999999;
 
     // It is only worthwhile to use the index if a low enough number of edges
     // satisfies the query.
@@ -720,14 +736,22 @@ class TemporalGraphV2 {
       }
 
       // x is start time: [start_time, end_time], or [start_time, end_time+1)
-      Timestamp x_start = start_time;
+      /*Timestamp x_start = start_time;
       Timestamp x_end = end_time + 1;
 
       // y is duration, and goes from 0 (min_duration) to query duration
       // (end_time
       // - start_time). In other words: [0, duration + 1)
       Timestamp y_start = 0;
-      Timestamp y_end = (end_time - start_time) + 1;
+      Timestamp y_end = (end_time - start_time) + 1;*/
+      Timestamp x_start = 0;
+      Timestamp x_end = start_time + 1;
+
+      // y is duration, and goes from 0 (min_duration) to query duration
+      // (end_time
+      // - start_time). In other words: [0, duration + 1)
+      Timestamp y_start = end_time;
+      Timestamp y_end = 1999999999;
 
       const auto& h = (it_h->second);
       auto selectivity = h->GetDensityAndCounts(x_start, x_end, y_start, y_end);
