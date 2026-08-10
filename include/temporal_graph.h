@@ -135,6 +135,10 @@ class TemporalGraph {
   template <class Visitor>
   void for_each_edge(uintV u, const std::vector<Predicate>& predicates, Visitor&& vis) const {
     if constexpr (detail::has_for_each<Container, Predicate, Edge>::value) {
+      if (predicates[0].kind()== PredicateKind::kCover) { 
+        container_.for_each_cover(u, (uintT)predicates[0].ts(), std::forward<Visitor>(vis));
+      }
+      else
       container_.for_each(u, predicates, std::forward<Visitor>(vis));
     } else {
       // fallback: materialize then visit
@@ -142,6 +146,39 @@ class TemporalGraph {
       for (const auto& e : es) vis(e);
     }
   }
+  template <class Visitor>
+void for_each_edge_parallel(
+    uintV u,
+    const std::vector<Predicate>& predicates,
+    Visitor&& vis) const {
+
+  if constexpr (detail::has_for_each<Container, Predicate, Edge>::value) {
+
+    if (!predicates.empty() &&
+        predicates[0].kind() == PredicateKind::kCover) {
+
+      container_.for_each_cover_parallel(
+          u,
+          static_cast<uintT>(predicates[0].ts()),
+          std::forward<Visitor>(vis));
+
+    } else {
+      // Other predicate types currently use the normal implementation.
+      container_.for_each(
+          u,
+          predicates,
+          std::forward<Visitor>(vis));
+    }
+
+  } else {
+    auto es = get_edges(u, predicates);
+
+    for (const auto& e : es) {
+      vis(e);
+    }
+  }
+}
+
 
   template <class F>
   inline void get_edges_streaming(uintV u, const std::vector<Predicate>& preds, F&& f) const {
@@ -264,6 +301,45 @@ class TemporalGraph {
 
     return ExtractedGraph{n, std::move(offsets), std::move(out)};
   }
+  size_t raw_out_degree(uintV u) const {
+    return container_.out_degree(u);
+}
+
+  inline bool edge_matches(
+      const Edge& e,
+      const std::vector<Predicate>& predicates) const {
+    if (predicates.empty()) return true;
+    return MatchAllPredicates(predicates, e);
+  }
+
+  template <class Visitor>
+  inline void for_each_raw_edge(uintV u, Visitor&& vis) const {
+    auto all = container_.get_edges(u);
+    for (const auto& e : all) {
+      vis(e);
+    }
+  }
+
+ 
+template <class Visitor>
+inline void parallel_for_each_raw_edge_indexed(
+    uintV u,
+    size_t grain_size,
+    Visitor&& vis) const {
+
+  const auto& all = container_.get_edges_ref(u);
+  const size_t d = all.size();
+
+  if (d > grain_size) {
+    parlay::parallel_for(0, d, [&](size_t j) {
+      vis(j, all[j]);
+    });
+  } else {
+    for (size_t j = 0; j < d; ++j) {
+      vis(j, all[j]);
+    }
+  }
+}
 
  private:
   uintV n_;

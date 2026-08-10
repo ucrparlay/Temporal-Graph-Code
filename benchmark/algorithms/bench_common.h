@@ -19,6 +19,7 @@
 #include "utils/atomic.h"
 #include "temporal_graph.h"
 #include "interval_tree.h"
+#include "utils/temporal_bfs_profile.h"
 
 // --------------- Common gflags ---------------
 
@@ -72,12 +73,6 @@ using IvPred  = TemporalPredicate<TimeInterval, IvEdge>;
 // Sentinel for "no vertex" in edge_map results.
 constexpr uintV kNoVertex = UINT32_MAX;
 
-
-using Clock = std::chrono::steady_clock;
-
-inline double SecondsSince(Clock::time_point t0, Clock::time_point t1) {
-  return std::chrono::duration<double>(t1 - t0).count();
-}
 struct TimeWindow {
   uint32_t start;
   uint32_t end;
@@ -547,7 +542,7 @@ inline std::vector<BfsSourceResult> RunBfsAcrossSources(
     const std::string& tag, const std::vector<uintV>& sources, BfsFn&& bfs_fn) {
   std::vector<BfsSourceResult> results;
   results.reserve(sources.size());
-
+  TemporalBFSProfile::Reset();
   for (uintV src : sources) {
     // Warmup
     for (uint32_t w = 0; w < FLAGS_warmup_rounds; w++) {
@@ -560,6 +555,7 @@ inline std::vector<BfsSourceResult> RunBfsAcrossSources(
     // Timed rounds
     double total_time = 0.0;
     size_t last_reached = 0;
+    
     for (uint32_t r = 0; r < FLAGS_rounds; r++) {
       auto t0 = Clock::now();
       size_t reached = bfs_fn(src);
@@ -576,6 +572,7 @@ inline std::vector<BfsSourceResult> RunBfsAcrossSources(
      //         << " reached=" << last_reached << "\n";
     results.push_back({src, last_reached, avg});
   }
+ //();
   return results;
 }
 

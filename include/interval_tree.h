@@ -45,7 +45,9 @@ using uintV = uint32_t;
 
 
 static constexpr size_t kDefaultLeafCutoff = 256;
-static constexpr size_t kParallelThreshold = 8192;
+static constexpr size_t kTreeThreshold = 512;
+static constexpr size_t kParallelThreshold = 2048;
+static constexpr size_t kGrainSize = 1000;
 template <typename Edge>
 class CenteredIntervalTree {
  private:
@@ -226,6 +228,52 @@ static uintT ChooseCenter(const parlay::sequence<Edge>& intervals) {
     return id;
   }
   
+  static size_t StartPrefixLength(
+    const Edge* edges,
+    size_t n,
+    uintT t) {
+
+  size_t lo = 0;
+  size_t hi = n;
+
+  // start edges are sorted ASC.
+  // Find first position with EdgeSt > t.
+  while (lo < hi) {
+    const size_t mid = lo + (hi - lo) / 2;
+
+    if (EdgeSt(edges[mid]) <= t) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+
+  return lo;
+}
+
+static size_t EndPrefixLength(
+    const Edge* edges,
+    size_t n,
+    uintT t) {
+
+  size_t lo = 0;
+  size_t hi = n;
+
+  // end edges are sorted DESC.
+  // Find first position with EdgeEd < t.
+  while (lo < hi) {
+    const size_t mid = lo + (hi - lo) / 2;
+
+    if (EdgeEd(edges[mid]) >= t) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+
+  return lo;
+}
+  
   template <typename PredFn, typename VisitFn>
   void StabNode(int id, uintT t, PredFn&& pred, VisitFn&& visit) const {
     if (id < 0) return;
@@ -245,7 +293,7 @@ static uintT ChooseCenter(const parlay::sequence<Edge>& intervals) {
       for (size_t i = 0; i < node.start_len; i++) {
         const Edge& e = sb[i];
         if (EdgeSt(e) > t) break;
-        if (Contains(e, t) && pred(e)) visit(e);
+        if (pred(e)) visit(e);
       }
       StabNode(node.left, t, pred, visit);
     } else if (t > node.center) {
@@ -253,7 +301,7 @@ static uintT ChooseCenter(const parlay::sequence<Edge>& intervals) {
       for (size_t i = 0; i < node.end_len; i++) {
         const Edge& e = eb[i];
         if (EdgeEd(e) < t) break;
-        if (Contains(e, t) && pred(e)) visit(e);
+        if (pred(e)) visit(e);
       }
       StabNode(node.right, t, pred, visit);
     } else {
@@ -264,6 +312,155 @@ static uintT ChooseCenter(const parlay::sequence<Edge>& intervals) {
       }
     }
   }
+  template <typename PredFn, typename VisitFn>
+  void StabNodeParallel(
+      int id,
+      uintT t,
+      PredFn& pred,
+      VisitFn& visit) const {
+
+  if (id < 0) return;
+
+  const Node& node = nodes_[id];
+
+  // ------------------------------------------------------------
+  // Leaf stays serial.
+  //
+  // leaf_len <= leaf_cutoff_, normally only <= 256 edges.
+  // Parallelizing this is not worthwhile.
+  // ------------------------------------------------------------
+  if (node.is_leaf) {
+    const Edge* base =
+        leaf_edges_.data() + node.leaf_off;
+
+    for (size_t i = 0; i < node.leaf_len; ++i) {
+      const Edge& e = base[i];
+
+      if (Contains(e, t) && pred(e)) {
+        visit(e);
+      }
+    }
+
+    return;
+  }
+
+  if (t < node.center) {
+    const Edge* sb =
+        start_edges_.data() + node.start_off;
+
+    const size_t len =
+        StartPrefixLength(sb, node.start_len, t);
+
+    if (len >= kParallelThreshold) {
+      parlay::parallel_for(
+          0,
+          len,
+          [&](size_t i) {
+            const Edge& e = sb[i];
+
+            if (pred(e)) {
+              visit(e);
+            }
+          },
+          kGrainSize);
+    } else {
+      for (size_t i = 0; i < len; ++i) {
+        const Edge& e = sb[i];
+
+        if (pred(e)) {
+          visit(e);
+        }
+      }
+    }
+
+    // Point stabbing follows only one tree path.
+    StabNodeParallel(
+        node.left,
+        t,
+        pred,
+        visit);
+
+    return;
+  }
+
+  // ------------------------------------------------------------
+  // t > center
+  //
+  // end_edges sorted by end DESC.
+  // Every edge in [0, len) satisfies end >= t.
+  // Since these are cross edges, start <= center < t,
+  // so they all contain t.
+  // ------------------------------------------------------------
+  if (t > node.center) {
+    const Edge* eb =
+        end_edges_.data() + node.end_off;
+
+    const size_t len =
+        EndPrefixLength(eb, node.end_len, t);
+
+    if (len >= kParallelThreshold) {
+      parlay::parallel_for(
+          0,
+          len,
+          [&](size_t i) {
+            const Edge& e = eb[i];
+
+            if (pred(e)) {
+              visit(e);
+            }
+          },
+          kGrainSize);
+    } else {
+      for (size_t i = 0; i < len; ++i) {
+        const Edge& e = eb[i];
+
+        if (pred(e)) {
+          visit(e);
+        }
+      }
+    }
+
+    StabNodeParallel(
+        node.right,
+        t,
+        pred,
+        visit);
+
+    return;
+  }
+
+  // ------------------------------------------------------------
+  // t == center
+  //
+  // Every cross edge contains center.
+  // ------------------------------------------------------------
+  const Edge* sb =
+      start_edges_.data() + node.start_off;
+
+  const size_t len = node.start_len;
+
+  if (len >= kParallelThreshold) {
+    parlay::parallel_for(
+        0,
+        len,
+        [&](size_t i) {
+          const Edge& e = sb[i];
+
+          if (pred(e)) {
+            visit(e);
+          }
+        },
+        kGrainSize);
+  } else {
+    for (size_t i = 0; i < len; ++i) {
+      const Edge& e = sb[i];
+
+      if (pred(e)) {
+        visit(e);
+      }
+    }
+  }
+}
 
   template <typename PredFn, typename VisitFn>
   void OverlapNode(int id, uintT qs, uintT qe, PredFn&& pred, VisitFn&& visit) const {
@@ -351,6 +548,59 @@ void Build(const parlay::sequence<Edge>& intervals) {
     StabNode(0, t, std::forward<PredFn>(pred), std::forward<VisitFn>(visit));
   }
 
+  template <typename VisitFn>
+  void Stab(uintT t, VisitFn&& visit) const {
+    if (nodes_.empty()) return;
+
+    auto always_true = [](const Edge&) {
+      return true;
+    };
+
+    StabNode(
+        0,
+        t,
+        always_true,
+        std::forward<VisitFn>(visit));
+  }
+  template <typename PredFn, typename VisitFn>
+void StabParallel(
+    uintT t,
+    PredFn&& pred,
+    VisitFn&& visit) const {
+
+  if (nodes_.empty()) return;
+
+  // Keep local objects alive for the entire recursive traversal.
+  auto pred_fn = std::forward<PredFn>(pred);
+  auto visit_fn = std::forward<VisitFn>(visit);
+
+  StabNodeParallel(
+      0,
+      t,
+      pred_fn,
+      visit_fn);
+}
+
+template <typename VisitFn>
+void StabParallel(
+    uintT t,
+    VisitFn&& visit) const {
+
+  if (nodes_.empty()) return;
+
+  auto always_true = [](const Edge&) {
+    return true;
+  };
+
+  auto visit_fn = std::forward<VisitFn>(visit);
+
+  StabNodeParallel(
+      0,
+      t,
+      always_true,
+      visit_fn);
+}
+
   template <typename PredFn, typename VisitFn>
   void Overlap(uintT qs, uintT qe, PredFn&& pred, VisitFn&& visit) const {
     if (nodes_.empty()) return;
@@ -387,6 +637,9 @@ class IntervalTreeContainer {
 
   uintV num_vertices() const { return n_; }
   size_t num_edges() const { return m_; }
+  size_t out_degree(uintV u) const {
+      return adj_[u].size();
+  }
 
   void init(const parlay::sequence<Edge>& edges) {
     // Sort by u to group outgoing edges.
@@ -469,7 +722,7 @@ class IntervalTreeContainer {
           std::copy(all.begin() + l, all.begin() + r, adj_[u].begin());
         }
 
-        if(deg>kDefaultLeafCutoff){
+        if(deg>kTreeThreshold){
           trees_[u].Build(adj_[u]);
           has_tree_[u]=1;
         }
@@ -504,9 +757,88 @@ class IntervalTreeContainer {
     return out;
   }
   
-template <typename Visitor>
-void for_each(uintV u, const std::vector<Predicate>& predicates, Visitor&& vis) const {
-  query_impl(u, predicates, std::forward<Visitor>(vis));
+  template <typename Visitor>
+  void for_each(uintV u, const std::vector<Predicate>& predicates, Visitor&& vis) const {
+    query_impl(u, predicates, std::forward<Visitor>(vis));
+  }
+  
+  template <typename Visitor>
+  void for_each_cover(
+      uintV u,
+      uintT t,
+      Visitor&& vis) const {
+
+    if (has_tree_[u]) {
+      trees_[u].Stab(
+          t,
+          std::forward<Visitor>(vis));
+    } else {
+      const auto& edges = adj_[u];
+      const size_t d=edges.size();
+      if (d >= kParallelThreshold) {
+        parlay::parallel_for(0, d, [&](size_t i) {
+          const auto& e = edges[i];
+          if (e.temporal_info.first <= t &&
+              t <= e.temporal_info.second) {
+            vis(e);
+          }
+        },1000);
+      }
+      else{
+        for (const auto& e : adj_[u]) {
+          if (e.temporal_info.first <= t &&
+              t <= e.temporal_info.second) {
+            vis(e);
+         }
+        }
+      }
+    }
+  }
+  template <typename Visitor>
+void for_each_cover_parallel(
+    uintV u,
+    uintT t,
+    Visitor&& vis) const {
+
+  // ------------------------------------------------------------
+  // Indexed path
+  // ------------------------------------------------------------
+  if (has_tree_[u]) {
+    trees_[u].StabParallel(
+        t,
+        std::forward<Visitor>(vis));
+
+    return;
+  }
+
+  // ------------------------------------------------------------
+  // Raw adjacency path
+  // ------------------------------------------------------------
+  const auto& edges = adj_[u];
+  const size_t d = edges.size();
+
+  if (d >= kParallelThreshold) {
+    parlay::parallel_for(
+        0,
+        d,
+        [&](size_t i) {
+          const auto& e = edges[i];
+
+          if (e.temporal_info.first <= t &&
+              t <= e.temporal_info.second) {
+            vis(e);
+          }
+        },
+        kGrainSize);
+
+  } else {
+    for (const auto& e : edges) {
+      if (e.temporal_info.first <= t &&
+          t <= e.temporal_info.second) {
+        vis(e);
+      }
+    }
+  }
 }
 
 
@@ -538,7 +870,7 @@ void for_each(uintV u, const std::vector<Predicate>& predicates, Visitor&& vis) 
 
  private:
   template <typename Visitor>
-  void query_impl(uintV u, const std::vector<Predicate>& predicates, Visitor vis) const {
+  void query_impl(uintV u, const std::vector<Predicate>& predicates, Visitor &&vis) const {
     if (predicates.empty()) {
       for (const auto& e : adj_[u]) vis(e);
       return;

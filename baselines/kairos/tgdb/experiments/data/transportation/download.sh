@@ -13,18 +13,18 @@
 d="/data3/phwang/tgdb/transportation"
 
 # Uncomment to download:
-echo "Downloading..."
-wget -O "$d/all.zip" "https://zenodo.org/records/1133858/files/all.zip?download=1"
+#echo "Downloading..."
+#wget -O "$d/all.zip" "https://zenodo.org/records/1133858/files/all.zip?download=1"
 
 # Working dir.
 cd $d
 
 # Uncomment to preprocess:
-echo "Preprocessing..."
-unzip all.zip
+#echo "Preprocessing..."
+#unzip all.zip
 #find . -type f -not -name '*temporal*' -delete  # we don't need these...
-f=$d/all-network_temporal.csv
-awk 'FNR>1' */network_temporal.csv > $f  # everything but the first line of each
+f=$d/all-network_temporal.txt
+#awk 'FNR>1' */network_temporal.csv > $f  # everything but the first line of each
 
 out=$f.snap
 echo "processing $f, saving as $out..."

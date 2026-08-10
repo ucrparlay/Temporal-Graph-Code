@@ -29,6 +29,9 @@ class CSR {
   uintV num_vertices() const { return n; }
 
   size_t num_edges() const { return edges.size(); }
+  size_t out_degree(uintV u) const {
+    return static_cast<size_t>(offset[u + 1] - offset[u]);
+}
 
   parlay::sequence<Edge> GetEdges(uintV u) const {
     parlay::sequence<Edge> res(offset[u + 1] - offset[u]);

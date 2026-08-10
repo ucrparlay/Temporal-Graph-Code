@@ -74,7 +74,6 @@ struct BFS_F {
     return QueryStartTime;
   }
 };
-
 /**
  * Runs one temporal BFS.
  *

@@ -2,11 +2,149 @@
 
 #include <algorithm>
 #include <limits>
-
+#include "temporal_edge_map.h"
+#include "temporal_graph.h"
+#include "temporal_vertex_subset.h"
 #include "algorithms/bench_common.h"
 #include "algorithms/static/static_common.h"
 #include "bfs_core.h"
 #include "hashbag.h"
+#include <type_traits>
+
+#include <atomic>
+#define UINT_E_MAX std::numeric_limits<uintV>::max()
+#include "types.h"
+
+struct TemporalBFS_F {
+  std::atomic<uintV>* Parents;
+
+  explicit TemporalBFS_F(std::atomic<uintV>* parents)
+      : Parents(parents) {}
+
+  inline bool cond(uintV d) const {
+    return Parents[d].load(std::memory_order_relaxed) == UINT_E_MAX;
+  }
+
+  template <class Edge>
+  inline bool updateAtomic(
+      uintV s,
+      uintV d,
+      const Edge& /* edge */) const {
+
+    uintV expected = UINT_E_MAX;
+
+    return Parents[d].compare_exchange_strong(
+        expected,
+        static_cast<uintV>(s),
+        std::memory_order_relaxed,
+        std::memory_order_relaxed);
+  }
+};
+
+
+template <
+    class GraphT,
+    class EdgeT = typename GraphT::Edge,
+    class PredT = typename GraphT::Predicate>
+uint64_t TemporalBFS_LigraStyle(
+    uintV start_vertex_id,
+    const GraphT& G,
+    const std::vector<PredT>& predicates,
+    bool count_visited = false) {
+
+  static_assert(
+      std::is_same_v<EdgeT, typename GraphT::Edge>,
+      "EdgeT must match GraphT::Edge");
+
+  static_assert(
+      std::is_same_v<PredT, typename GraphT::Predicate>,
+      "PredT must match GraphT::Predicate");
+
+  const size_t n = G.num_vertices();
+
+  // ------------------------------------------------------------
+
+  // Parents
+
+  // ------------------------------------------------------------
+
+  auto* Parents = new std::atomic<uintV>[n];
+
+  parlay::parallel_for(
+      0,
+      n,
+      [&](size_t i) {
+        Parents[i].store(
+            UINT_E_MAX,
+            std::memory_order_relaxed);
+      });
+
+  Parents[start_vertex_id].store(
+
+      static_cast<uintV>(start_vertex_id),
+
+      std::memory_order_relaxed);
+
+
+  TemporalVertexSubset Frontier(
+
+      static_cast<uintV>(n),
+
+      start_vertex_id);
+
+  TemporalEdgeMap<GraphT> edge_map(G);
+
+  TemporalBFS_F bfs_f(Parents);
+
+  //
+
+  // GA.m / 20
+
+  //
+
+  const long threshold =
+      static_cast<long>(G.num_edges() / 20);
+
+  while (!Frontier.isEmpty()) {
+    TemporalVertexSubset output =
+        edge_map.temporalEdgeMap(
+
+            Frontier,
+
+            predicates,
+
+            bfs_f,
+
+            threshold);
+
+    Frontier = std::move(output);
+
+  }
+
+  uint64_t visited_vertices = 0;
+
+  if (count_visited) {
+
+    for (size_t i = 0; i < n; ++i) {
+
+      if (Parents[i].load(std::memory_order_relaxed)
+
+          != UINT_E_MAX) {
+
+        ++visited_vertices;
+
+      }
+
+    }
+
+  }
+
+  delete[] Parents;
+
+  return visited_vertices;
+
+}
+
 template <class GraphT, class EdgeT, class PredT>
 size_t TemporalBFS(
     uintV source,
@@ -21,11 +159,6 @@ size_t TemporalBFS(
 
   constexpr uintV INF = std::numeric_limits<uintV>::max();
 
-  // dist[v] == INF: unvisited
-  // dist[v] == k: discovered at BFS level k
-  //
-  // Push uses atomic CAS on dist.
-  // Pull gives each v a unique owner, so direct writes are safe.
   auto dist = parlay::sequence<uintV>(n, INF);
   dist[source] = 0;
 
@@ -76,12 +209,6 @@ size_t TemporalBFS(
                   // Optional robustness against malformed graph data.
                   if (v >= n) return;
 
-                  /*
-                   * The initial non-atomic load is only an optimization.
-                   *
-                   * Correctness comes from atomic_compare_and_swap:
-                   * exactly one thread can change INF -> next_level.
-                   */
                   if (dist[v] == INF &&
                       atomic_compare_and_swap(
                           &dist[v], INF, next_level)) {
@@ -101,13 +228,6 @@ size_t TemporalBFS(
           });
 
     } else {
-      // Dense bottom-up / pull
-      //
-      // This is correct only when the temporal graph's adjacency is
-      // symmetric, or when get/for_each_edge(v) provides incoming edges.
-      //
-      // For an ordinary directed graph storing only outgoing edges,
-      // this pull implementation is not correct.
 
       auto candidates =
           parlay::tabulate<uintV>(
