@@ -69,7 +69,10 @@ void RunIntervalTemporalCCBenchmark(const IvGraph& G,int32_t ts_start, int32_t t
              "Consider using --bidirectional=true.\n";
     }
 
-    RunWarmup("[temporal_cc]", [&]() { return TemporalCC<IvGraph, IvEdge, IvPred>(G, preds); });
+    RunWarmup("[temporal_cc]", [&]() { 
+      //return TemporalCC<IvGraph, IvEdge, IvPred>(G, preds); 
+      return TemporalCC_ligra<IvGraph>(G, preds);
+    });
 
     double total_time = 0.0;
     size_t last_num_comp = 0;
@@ -77,7 +80,8 @@ void RunIntervalTemporalCCBenchmark(const IvGraph& G,int32_t ts_start, int32_t t
     int last_iters = 0;
     for (uint32_t r = 0; r < FLAGS_rounds; r++) {
       auto t0 = Clock::now();
-      auto result = TemporalCC<IvGraph, IvEdge, IvPred>(G, preds);
+//      auto result = TemporalCC<IvGraph, IvEdge, IvPred>(G, preds);
+      auto result = TemporalCC_ligra<IvGraph>(G, preds);
       auto t1 = Clock::now();
       double elapsed = SecondsSince(t0, t1);
       total_time += elapsed;

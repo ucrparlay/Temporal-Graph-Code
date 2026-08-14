@@ -1,7 +1,9 @@
 #pragma once
 
 #include <unordered_map>
-
+#include "temporal_edge_map.h"
+#include "temporal_graph.h"
+#include "temporal_vertex_subset.h"
 #include "algorithms/bench_common.h"
 #include "algorithms/static/static_common.h"
 
@@ -166,6 +168,139 @@ CCResult TemporalCC(const GraphT& G, const std::vector<PredT>& preds) {
   auto [num_components, largest] = CountComponents(comp);
   return {std::move(comp), num_components, largest, 1};
 }
+
+
+
+template <class GraphT>
+CCResult TemporalCC_ligra(
+    const GraphT& G,
+    const std::vector<typename GraphT::Predicate>& preds) {
+
+  using Edge = typename GraphT::Edge;
+
+  const uintV n = G.num_vertices();
+
+  if (n == 0) {
+    return {{}, 0, 0, 0};
+  }
+
+  auto comp = parlay::tabulate<uintV>(
+      static_cast<size_t>(n),
+      [](size_t i) {
+        return static_cast<uintV>(i);
+      });
+
+  auto prev_comp =
+      parlay::sequence<uintV>(static_cast<size_t>(n));
+
+  auto dense_frontier =
+      parlay::sequence<uint8_t>(
+          static_cast<size_t>(n),
+          uint8_t{1});
+
+  TemporalVertexSubset frontier =
+      TemporalVertexSubset::FromDense(
+          n,
+          std::move(dense_frontier));
+  TemporalEdgeMap<GraphT> edge_map(G);
+
+  size_t rounds = 0;
+
+  struct CC_F {
+    uintV* IDs;
+    uintV* prevIDs;
+
+    inline bool cond(uintV /*d*/) const {
+      return true;
+    }
+
+    inline bool updateAtomic(
+        uintV s,
+        uintV d,
+        const Edge& /*e*/) const {
+
+      uintV origID =
+          __atomic_load_n(
+              &IDs[d],
+              __ATOMIC_RELAXED);
+
+      uintV cur = origID;
+
+      while (true) {
+
+        const uintV srcID =
+            __atomic_load_n(
+                &IDs[s],
+                __ATOMIC_RELAXED);
+
+        if (srcID >= cur) {
+          return false;
+        }
+
+        if (__atomic_compare_exchange_n(
+                &IDs[d],
+                &cur,
+                srcID,
+                false,
+                __ATOMIC_RELAXED,
+                __ATOMIC_RELAXED)) {
+
+          return origID == prevIDs[d];
+        }
+
+      }
+    }
+  };
+
+
+  while (!frontier.isEmpty()) {
+    ++rounds;
+
+    frontier.toSparse();
+
+    const size_t frontier_size =
+        frontier.numNonzeros();
+
+    parlay::parallel_for(
+        0,
+        frontier_size,
+        [&](size_t i) {
+          const uintV u = frontier.vtx(i);
+          prev_comp[u] = comp[u];
+        });
+
+    CC_F f{
+        comp.data(),
+        prev_comp.data()
+    };
+
+    TemporalVertexSubset output =
+        edge_map.temporalEdgeMap(
+            frontier,
+            preds,
+            f);
+
+    frontier = std::move(output);
+  }
+  auto [num_components, largest] =
+      CountComponents(comp);
+
+  return {
+      std::move(comp),
+      num_components,
+      largest,
+      rounds
+  };
+}
+
+
+
+
+
+
+
+
+
 
 // ----------------------- static CC: Afforest -----------------------
 

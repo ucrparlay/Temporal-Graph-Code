@@ -323,12 +323,6 @@ static size_t EndPrefixLength(
 
   const Node& node = nodes_[id];
 
-  // ------------------------------------------------------------
-  // Leaf stays serial.
-  //
-  // leaf_len <= leaf_cutoff_, normally only <= 256 edges.
-  // Parallelizing this is not worthwhile.
-  // ------------------------------------------------------------
   if (node.is_leaf) {
     const Edge* base =
         leaf_edges_.data() + node.leaf_off;
@@ -383,14 +377,6 @@ static size_t EndPrefixLength(
     return;
   }
 
-  // ------------------------------------------------------------
-  // t > center
-  //
-  // end_edges sorted by end DESC.
-  // Every edge in [0, len) satisfies end >= t.
-  // Since these are cross edges, start <= center < t,
-  // so they all contain t.
-  // ------------------------------------------------------------
   if (t > node.center) {
     const Edge* eb =
         end_edges_.data() + node.end_off;
@@ -429,11 +415,6 @@ static size_t EndPrefixLength(
     return;
   }
 
-  // ------------------------------------------------------------
-  // t == center
-  //
-  // Every cross edge contains center.
-  // ------------------------------------------------------------
   const Edge* sb =
       start_edges_.data() + node.start_off;
 
