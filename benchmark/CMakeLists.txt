@@ -69,3 +69,7 @@ target_link_libraries(convert_to_month gflags::gflags)
 
 add_executable(bin2timestamp baselines/window-CC/bin2timestamp.cpp)
 target_link_libraries(bin2timestamp gflags::gflags)
+
+
+add_executable(run_kcore_query run_kcore_query.cpp)
+target_link_libraries(run_kcore_query gflags::gflags)
