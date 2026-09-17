@@ -118,34 +118,28 @@ class TemporalEdgeMap {
       TemporalVertexSubset& frontier,
       const std::vector<Predicate>& predicates,
       F& f) const {
-
     const uintV n = G_.num_vertices();
-    auto t0 = Clock::now();
-
+   // auto t0 = Clock::now();
     parlay::sequence<uint8_t> next(
         static_cast<size_t>(n),
         0);
-        auto t1= Clock::now();
-      TemporalBFSProfile::dense_init_time += SecondsSince(t0, t1);  
-
-      auto ts0= Clock::now();
-      auto active_flags=parlay::delayed_tabulate(
-          static_cast<size_t>(n),
-          [&](size_t ii) -> uint8_t {
-            return frontier.isIn(static_cast<uintV>(ii)) ? size_t{1} : size_t{0};
-          });
-          const size_t dummy_active=parlay::reduce(active_flags);
-      auto ts1= Clock::now();
-      TemporalBFSProfile::dense_frontier_scan_time += SecondsSince(ts0, ts1);
-
-      auto t2 = Clock::now();
-
+      //  auto t1= Clock::now();
+    // TemporalBFSProfile::dense_init_time += SecondsSince(t0, t1);  
+      //auto ts0= Clock::now();
+   //   auto active_flags=parlay::delayed_tabulate(
+     //     static_cast<size_t>(n),
+       //   [&](size_t ii) -> uint8_t {
+         //   return frontier.isIn(static_cast<uintV>(ii)) ? size_t{1} : size_t{0};
+         // });
+          //const size_t dummy_active=parlay::reduce(active_flags);
+     // auto ts1= Clock::now();
+     // TemporalBFSProfile::dense_frontier_scan_time += SecondsSince(ts0, ts1);
+   //   auto t2 = Clock::now();
     parlay::parallel_for(
         0,
         static_cast<size_t>(n),
         [&](size_t ii) {
           const uintV u = static_cast<uintV>(ii);
-
           if (!frontier.isIn(u)) {
             return;
           }
@@ -154,18 +148,16 @@ class TemporalEdgeMap {
               predicates,
               [&](const Edge& e) {
                 const uintV v = e.v;
-
                 if (!f.cond(v)) {
                   return;
                 }
-
                 if (f.updateAtomic(u, v, e)) {
                   next[v] = 1;
                 }
               });
         });
-        auto t3= Clock::now();
-      TemporalBFSProfile::dense_traversal_time += SecondsSince(t2, t3);
+  //      auto t3= Clock::now();
+//      TemporalBFSProfile::dense_traversal_time += SecondsSince(t2, t3);
     return TemporalVertexSubset::FromDense(
         n,
         std::move(next));

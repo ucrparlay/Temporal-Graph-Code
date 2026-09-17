@@ -167,14 +167,15 @@ inline void RunTimestampTemporalKCoreKBenchmark(const TGraph& G,
             << " largest_core=" << last_size << " k=" << K << "\n";
 }
 
-inline void RunIntervalTemporalKCoreKBenchmark(const IvGraph& G,
+template <class Graph>
+inline void RunIntervalTemporalKCoreKBenchmark(const Graph& G,
                                                int32_t ts_start,
                                                int32_t ts_end) {
   auto preds = MakeIntervalPredicates(ts_start, ts_end);
   const uintV K = (uintV)FLAGS_tcd_k;
   const auto impl = KCoreKImplFromFlag();
   auto run_once = [&]() {
-    return TemporalKCoreFixedSelect<IvGraph, IvEdge, IvPred>(
+    return TemporalKCoreFixedSelect<Graph, IvEdge, IvPred>(
         G, preds, K, impl, (uintV)FLAGS_kcore_k_sample_slack);
   };
 
@@ -244,7 +245,8 @@ inline void RunTimestampStaticKCoreKBenchmark(const TGraph& G,
             << " k=" << K << " extract_s=" << extract_time << "\n";
 }
 
-inline void RunIntervalStaticKCoreKBenchmark(const IvGraph& G,
+template <class Graph>
+inline void RunIntervalStaticKCoreKBenchmark(const Graph& G,
                                              int32_t ts_start,
                                              int32_t ts_end) {
   auto preds = MakeIntervalPredicates(ts_start, ts_end);

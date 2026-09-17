@@ -29,7 +29,7 @@ export NUMEXPR_NUM_THREADS=48
    --ts_start=1445288153  --ts_end=1445288153 \
    --sources_file=/data3/phwang/tgdb/stackoverflow/source.txt   \
    --num_sources=100 \
-   --rounds=3 --warmup_rounds=1 --bidirectional=true --modes=static
+   --rounds=3 --warmup_rounds=1 --bidirectional=true --modes=static --interval_container=interval_tree
 
  ./run \
    --graph_type=interval --graph_name=bitcoin-temporal1 \
@@ -47,7 +47,7 @@ export NUMEXPR_NUM_THREADS=48
    --ts_start=1443868812  --ts_end=1443868812  \
    --sources_file=/data3/phwang/tgdb/bitcoin/source.txt   \
    --num_sources=100 \
-   --rounds=3 --warmup_rounds=1 --bidirectional=true
+   --rounds=3 --warmup_rounds=1 --bidirectional=true --interval_container=interval_tree
 
 
  ./run \
@@ -65,7 +65,7 @@ export NUMEXPR_NUM_THREADS=48
    --ts_start=1435744019   --ts_end=1435744019  \
    --sources_file=/data3/phwang/tgdb/reddit/source.txt   \
    --num_sources=100 \
-   --rounds=3 --warmup_rounds=1 --bidirectional=true --modes=static
+   --rounds=3 --warmup_rounds=1 --bidirectional=true --modes=static --interval_container=interval_tree
 
   
 #sx-stackoverflow

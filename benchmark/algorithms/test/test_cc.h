@@ -54,7 +54,8 @@ void RunTimestampTemporalCCBenchmark(const TGraph& G,int32_t ts_start, int32_t t
               << " largest=" << last_largest
               << " iters=" << last_iters << "\n";
 }
-void RunIntervalTemporalCCBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_end) {
+template <class Graph>
+void RunIntervalTemporalCCBenchmark(const Graph& G,int32_t ts_start, int32_t ts_end) {
     auto preds = MakeIntervalPredicates(ts_start, ts_end);
 
     std::cout << "[temporal_cc] ts_window=[" << ts_start << ","
@@ -71,7 +72,7 @@ void RunIntervalTemporalCCBenchmark(const IvGraph& G,int32_t ts_start, int32_t t
 
     RunWarmup("[temporal_cc]", [&]() { 
       //return TemporalCC<IvGraph, IvEdge, IvPred>(G, preds); 
-      return TemporalCC_ligra<IvGraph>(G, preds);
+      return TemporalCC_ligra<Graph>(G, preds);
     });
 
     double total_time = 0.0;
@@ -81,7 +82,7 @@ void RunIntervalTemporalCCBenchmark(const IvGraph& G,int32_t ts_start, int32_t t
     for (uint32_t r = 0; r < FLAGS_rounds; r++) {
       auto t0 = Clock::now();
 //      auto result = TemporalCC<IvGraph, IvEdge, IvPred>(G, preds);
-      auto result = TemporalCC_ligra<IvGraph>(G, preds);
+      auto result = TemporalCC_ligra<Graph>(G, preds);
       auto t1 = Clock::now();
       double elapsed = SecondsSince(t0, t1);
       total_time += elapsed;
@@ -148,7 +149,8 @@ void RunTimestampStaticCCBenchmark(const TGraph& G,int32_t ts_start, int32_t ts_
               << " extract_s=" << extract_time << "\n";
 }
 
-void RunIntervalStaticCCBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_end) {
+template <class Graph>
+void RunIntervalStaticCCBenchmark(const Graph& G,int32_t ts_start, int32_t ts_end) {
     auto preds = MakeIntervalPredicates(ts_start, ts_end);
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
     StaticGraph SG = std::move(eg);

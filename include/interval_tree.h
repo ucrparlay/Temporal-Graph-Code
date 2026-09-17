@@ -1,3 +1,14 @@
+// Interval Tree (static index)
+// Supports Edge time layouts:
+//   (1) e.st / e.ed
+//   (2) e.temporal_info.st / e.temporal_info.ed
+//   (3) e.temporal_info.first / e.temporal_info.second
+//
+// Query APIs:
+//   - Build(intervals)
+//   - Stab(t, pred, visit)      : point stabbing (Cover)
+//   - Overlap(qs, qe, pred, visit)
+
 #ifndef INTERVAL_TREE_H_
 #define INTERVAL_TREE_H_
 
@@ -13,13 +24,12 @@
 #include <utility>
 #include <vector>
 
+#include "io.h"
 #include "parlay/parallel.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
-
 #include "predicate.h"
 #include "temporal_edge.h"
-#include "io.h"
 
 #ifndef uintT
 using uintT = uint32_t;
@@ -29,21 +39,6 @@ using uintT = uint32_t;
 using uintV = uint32_t;
 #endif
 
-// =====================================
-// Centered Interval Tree (static index)
-// =====================================
-// Supports Edge time layouts:
-//   (1) e.st / e.ed
-//   (2) e.temporal_info.st / e.temporal_info.ed
-//   (3) e.temporal_info.first / e.temporal_info.second
-//
-// Query APIs:
-//   - Build(intervals)
-//   - Stab(t, pred, visit)      : point stabbing (Cover)
-//   - Overlap(qs, qe, pred, visit)
-
-
-
 static constexpr size_t kDefaultLeafCutoff = 256;
 static constexpr size_t kTreeThreshold = 512;
 static constexpr size_t kParallelThreshold = 2048;
@@ -51,10 +46,7 @@ static constexpr size_t kGrainSize = 1000;
 template <typename Edge>
 class CenteredIntervalTree {
  private:
-  
-  // ----------------------------
   // Edge time access helpers
-  // ----------------------------
   template <class T, class = void>
   struct has_st_ed : std::false_type {};
   template <class T>
@@ -86,9 +78,11 @@ class CenteredIntervalTree {
     } else if constexpr (has_temporal_info_pair<Edge>::value) {
       return static_cast<uintT>(e.temporal_info.first);
     } else {
-      static_assert(has_st_ed<Edge>::value || has_temporal_info_st_ed<Edge>::value ||
+      static_assert(has_st_ed<Edge>::value ||
+                        has_temporal_info_st_ed<Edge>::value ||
                         has_temporal_info_pair<Edge>::value,
-                    "CenteredIntervalTree<Edge>: Edge must have (st,ed) or temporal_info.(st,ed) or temporal_info.(first,second)");
+                    "CenteredIntervalTree<Edge>: Edge must have (st,ed) or "
+                    "temporal_info.(st,ed) or temporal_info.(first,second)");
       return 0;
     }
   }
@@ -101,9 +95,11 @@ class CenteredIntervalTree {
     } else if constexpr (has_temporal_info_pair<Edge>::value) {
       return static_cast<uintT>(e.temporal_info.second);
     } else {
-      static_assert(has_st_ed<Edge>::value || has_temporal_info_st_ed<Edge>::value ||
+      static_assert(has_st_ed<Edge>::value ||
+                        has_temporal_info_st_ed<Edge>::value ||
                         has_temporal_info_pair<Edge>::value,
-                    "CenteredIntervalTree<Edge>: Edge must have (st,ed) or temporal_info.(st,ed) or temporal_info.(first,second)");
+                    "CenteredIntervalTree<Edge>: Edge must have (st,ed) or "
+                    "temporal_info.(st,ed) or temporal_info.(first,second)");
       return 0;
     }
   }
@@ -138,31 +134,31 @@ class CenteredIntervalTree {
   parlay::sequence<Edge> leaf_edges_;
   size_t leaf_cutoff_ = kDefaultLeafCutoff;
 
+  static uintT ChooseCenter(const parlay::sequence<Edge>& intervals) {
+    const size_t n = intervals.size();
+    parlay::sequence<uintT> endpoints(2 * n);
 
-static uintT ChooseCenter(const parlay::sequence<Edge>& intervals) {
-  const size_t n = intervals.size();
-  parlay::sequence<uintT> endpoints(2 * n);
-
-  if (n >= kParallelThreshold) {
-    parlay::parallel_for(0, n, [&](size_t i) {
-      endpoints[2 * i] = EdgeSt(intervals[i]);
-      endpoints[2 * i + 1] = EdgeEd(intervals[i]);
-    });
-  } else {
-    for (size_t i = 0; i < n; ++i) {
-      endpoints[2 * i] = EdgeSt(intervals[i]);
-      endpoints[2 * i + 1] = EdgeEd(intervals[i]);
+    if (n >= kParallelThreshold) {
+      parlay::parallel_for(0, n, [&](size_t i) {
+        endpoints[2 * i] = EdgeSt(intervals[i]);
+        endpoints[2 * i + 1] = EdgeEd(intervals[i]);
+      });
+    } else {
+      for (size_t i = 0; i < n; ++i) {
+        endpoints[2 * i] = EdgeSt(intervals[i]);
+        endpoints[2 * i + 1] = EdgeEd(intervals[i]);
+      }
     }
-  }
 
-  auto* begin = endpoints.data();
-  auto* mid = begin + endpoints.size() / 2;
-  std::nth_element(begin, mid, begin + endpoints.size());
-  return *mid;
-}
-// BuildRec assumes `intervals` is already sorted by nondecreasing start time, 
-// and the stable partition preserves this order recursively, so `cross_seq` needs no extra start-time sort.
-    int BuildRec(const parlay::sequence<Edge>& intervals) {
+    auto* begin = endpoints.data();
+    auto* mid = begin + endpoints.size() / 2;
+    std::nth_element(begin, mid, begin + endpoints.size());
+    return *mid;
+  }
+  // BuildRec assumes `intervals` is already sorted by nondecreasing start time,
+  // and the stable partition preserves this order recursively, so `cross_seq`
+  // needs no extra start-time sort.
+  int BuildRec(const parlay::sequence<Edge>& intervals) {
     const int id = static_cast<int>(nodes_.size());
     nodes_.push_back(Node{});
 
@@ -178,8 +174,7 @@ static uintT ChooseCenter(const parlay::sequence<Edge>& intervals) {
 
     parlay::sequence<Edge> left_seq, right_seq, cross_seq;
 
-    
-        left_seq.reserve(intervals.size() / 2);
+    left_seq.reserve(intervals.size() / 2);
     right_seq.reserve(intervals.size() / 2);
     cross_seq.reserve(intervals.size());
 
@@ -192,31 +187,26 @@ static uintT ChooseCenter(const parlay::sequence<Edge>& intervals) {
         cross_seq.push_back(e);
       }
     }
-  
 
-    
     nodes_[id].start_off = start_edges_.size();
     nodes_[id].start_len = cross_seq.size();
 
     start_edges_.append(cross_seq);
-    
 
-   // start_edges_.append(cross_seq);
+    // start_edges_.append(cross_seq);
 
     nodes_[id].end_off = end_edges_.size();
     nodes_[id].end_len = cross_seq.size();
     {
-
       if (cross_seq.size() >= kParallelThreshold) {
-          parlay::sort_inplace(cross_seq, [](const Edge& a, const Edge& b) {
-            return EdgeEd(a) > EdgeEd(b);
-          });
-        } else {
-          std::sort(cross_seq.begin(), cross_seq.end(),
-                    [](const Edge& a, const Edge& b) {
-                      return EdgeEd(a) > EdgeEd(b);
-                    });
-        }
+        parlay::sort_inplace(cross_seq, [](const Edge& a, const Edge& b) {
+          return EdgeEd(a) > EdgeEd(b);
+        });
+      } else {
+        std::sort(
+            cross_seq.begin(), cross_seq.end(),
+            [](const Edge& a, const Edge& b) { return EdgeEd(a) > EdgeEd(b); });
+      }
       end_edges_.append(cross_seq);
     }
 
@@ -227,58 +217,47 @@ static uintT ChooseCenter(const parlay::sequence<Edge>& intervals) {
     nodes_[id].right = right_id;
     return id;
   }
-  
-  static size_t StartPrefixLength(
-    const Edge* edges,
-    size_t n,
-    uintT t) {
 
-  size_t lo = 0;
-  size_t hi = n;
+  static size_t StartPrefixLength(const Edge* edges, size_t n, uintT t) {
+    size_t lo = 0;
+    size_t hi = n;
 
-  // start edges are sorted ASC.
-  // Find first position with EdgeSt > t.
-  while (lo < hi) {
-    const size_t mid = lo + (hi - lo) / 2;
+    // start edges are sorted ASC.
+    // Find first position with EdgeSt > t.
+    while (lo < hi) {
+      const size_t mid = lo + (hi - lo) / 2;
 
-    if (EdgeSt(edges[mid]) <= t) {
-      lo = mid + 1;
-    } else {
-      hi = mid;
+      if (EdgeSt(edges[mid]) <= t) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
     }
+
+    return lo;
   }
 
-  return lo;
-}
+  static size_t EndPrefixLength(const Edge* edges, size_t n, uintT t) {
+    size_t lo = 0;
+    size_t hi = n;
 
-static size_t EndPrefixLength(
-    const Edge* edges,
-    size_t n,
-    uintT t) {
-
-  size_t lo = 0;
-  size_t hi = n;
-
-  // end edges are sorted DESC.
-  // Find first position with EdgeEd < t.
-  while (lo < hi) {
-    const size_t mid = lo + (hi - lo) / 2;
-
-    if (EdgeEd(edges[mid]) >= t) {
-      lo = mid + 1;
-    } else {
-      hi = mid;
+    // end edges are sorted DESC.
+    // Find first position with EdgeEd < t.
+    while (lo < hi) {
+      const size_t mid = lo + (hi - lo) / 2;
+      if (EdgeEd(edges[mid]) >= t) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
     }
+    return lo;
   }
 
-  return lo;
-}
-  
   template <typename PredFn, typename VisitFn>
   void StabNode(int id, uintT t, PredFn&& pred, VisitFn&& visit) const {
     if (id < 0) return;
     const Node& node = nodes_[id];
-
     if (node.is_leaf) {
       const Edge* base = leaf_edges_.data() + node.leaf_off;
       for (size_t i = 0; i < node.leaf_len; i++) {
@@ -287,7 +266,6 @@ static size_t EndPrefixLength(
       }
       return;
     }
-
     if (t < node.center) {
       const Edge* sb = start_edges_.data() + node.start_off;
       for (size_t i = 0; i < node.start_len; i++) {
@@ -313,42 +291,89 @@ static size_t EndPrefixLength(
     }
   }
   template <typename PredFn, typename VisitFn>
-  void StabNodeParallel(
-      int id,
-      uintT t,
-      PredFn& pred,
-      VisitFn& visit) const {
+  void StabNodeParallel(int id, uintT t, PredFn& pred, VisitFn& visit) const {
+    if (id < 0) return;
+    const Node& node = nodes_[id];
 
-  if (id < 0) return;
+    if (node.is_leaf) {
+      const Edge* base = leaf_edges_.data() + node.leaf_off;
 
-  const Node& node = nodes_[id];
+      for (size_t i = 0; i < node.leaf_len; ++i) {
+        const Edge& e = base[i];
 
-  if (node.is_leaf) {
-    const Edge* base =
-        leaf_edges_.data() + node.leaf_off;
-
-    for (size_t i = 0; i < node.leaf_len; ++i) {
-      const Edge& e = base[i];
-
-      if (Contains(e, t) && pred(e)) {
-        visit(e);
+        if (Contains(e, t) && pred(e)) {
+          visit(e);
+        }
       }
+
+      return;
     }
 
-    return;
-  }
+    if (t < node.center) {
+      const Edge* sb = start_edges_.data() + node.start_off;
 
-  if (t < node.center) {
-    const Edge* sb =
-        start_edges_.data() + node.start_off;
+      const size_t len = StartPrefixLength(sb, node.start_len, t);
 
-    const size_t len =
-        StartPrefixLength(sb, node.start_len, t);
+      if (len >= kParallelThreshold) {
+        parlay::parallel_for(
+            0, len,
+            [&](size_t i) {
+              const Edge& e = sb[i];
+              if (pred(e)) {
+                visit(e);
+              }
+            },
+            kGrainSize);
+      } else {
+        for (size_t i = 0; i < len; ++i) {
+          const Edge& e = sb[i];
+          if (pred(e)) {
+            visit(e);
+          }
+        }
+      }
+      StabNodeParallel(node.left, t, pred, visit);
+      return;
+    }
+
+    if (t > node.center) {
+      const Edge* eb = end_edges_.data() + node.end_off;
+
+      const size_t len = EndPrefixLength(eb, node.end_len, t);
+
+      if (len >= kParallelThreshold) {
+        parlay::parallel_for(
+            0, len,
+            [&](size_t i) {
+              const Edge& e = eb[i];
+
+              if (pred(e)) {
+                visit(e);
+              }
+            },
+            kGrainSize);
+      } else {
+        for (size_t i = 0; i < len; ++i) {
+          const Edge& e = eb[i];
+
+          if (pred(e)) {
+            visit(e);
+          }
+        }
+      }
+
+      StabNodeParallel(node.right, t, pred, visit);
+
+      return;
+    }
+
+    const Edge* sb = start_edges_.data() + node.start_off;
+
+    const size_t len = node.start_len;
 
     if (len >= kParallelThreshold) {
       parlay::parallel_for(
-          0,
-          len,
+          0, len,
           [&](size_t i) {
             const Edge& e = sb[i];
 
@@ -366,85 +391,11 @@ static size_t EndPrefixLength(
         }
       }
     }
-
-    // Point stabbing follows only one tree path.
-    StabNodeParallel(
-        node.left,
-        t,
-        pred,
-        visit);
-
-    return;
   }
-
-  if (t > node.center) {
-    const Edge* eb =
-        end_edges_.data() + node.end_off;
-
-    const size_t len =
-        EndPrefixLength(eb, node.end_len, t);
-
-    if (len >= kParallelThreshold) {
-      parlay::parallel_for(
-          0,
-          len,
-          [&](size_t i) {
-            const Edge& e = eb[i];
-
-            if (pred(e)) {
-              visit(e);
-            }
-          },
-          kGrainSize);
-    } else {
-      for (size_t i = 0; i < len; ++i) {
-        const Edge& e = eb[i];
-
-        if (pred(e)) {
-          visit(e);
-        }
-      }
-    }
-
-    StabNodeParallel(
-        node.right,
-        t,
-        pred,
-        visit);
-
-    return;
-  }
-
-  const Edge* sb =
-      start_edges_.data() + node.start_off;
-
-  const size_t len = node.start_len;
-
-  if (len >= kParallelThreshold) {
-    parlay::parallel_for(
-        0,
-        len,
-        [&](size_t i) {
-          const Edge& e = sb[i];
-
-          if (pred(e)) {
-            visit(e);
-          }
-        },
-        kGrainSize);
-  } else {
-    for (size_t i = 0; i < len; ++i) {
-      const Edge& e = sb[i];
-
-      if (pred(e)) {
-        visit(e);
-      }
-    }
-  }
-}
 
   template <typename PredFn, typename VisitFn>
-  void OverlapNode(int id, uintT qs, uintT qe, PredFn&& pred, VisitFn&& visit) const {
+  void OverlapNode(int id, uintT qs, uintT qe, PredFn&& pred,
+                   VisitFn&& visit) const {
     if (id < 0) return;
     const Node& node = nodes_[id];
 
@@ -486,7 +437,8 @@ static size_t EndPrefixLength(
 
  public:
   CenteredIntervalTree() = default;
-  explicit CenteredIntervalTree(size_t leaf_cutoff) : leaf_cutoff_(leaf_cutoff) {}
+  explicit CenteredIntervalTree(size_t leaf_cutoff)
+      : leaf_cutoff_(leaf_cutoff) {}
 
   void Clear() {
     nodes_.clear();
@@ -495,31 +447,29 @@ static size_t EndPrefixLength(
     leaf_edges_.clear();
   }
 
-void Build(const parlay::sequence<Edge>& intervals) {
-  Clear();
+  void Build(const parlay::sequence<Edge>& intervals) {
+    Clear();
 
-  const size_t m = intervals.size();
-  if (m == 0) {
-    nodes_.reserve(1);
-    nodes_.push_back(Node{});
-    nodes_[0].is_leaf = true;
-    nodes_[0].leaf_off = 0;
-    nodes_[0].leaf_len = 0;
-    return;
+    const size_t m = intervals.size();
+    if (m == 0) {
+      nodes_.reserve(1);
+      nodes_.push_back(Node{});
+      nodes_[0].is_leaf = true;
+      nodes_[0].leaf_off = 0;
+      nodes_[0].leaf_len = 0;
+      return;
+    }
+
+    start_edges_.reserve(m);
+    end_edges_.reserve(m);
+    leaf_edges_.reserve(m);
+
+    const size_t est_nodes =
+        std::max<size_t>(1, 4 * (m / std::max<size_t>(1, leaf_cutoff_)) + 16);
+    nodes_.reserve(est_nodes);
+
+    BuildRec(intervals);
   }
-
-
-  start_edges_.reserve(m);
-  end_edges_.reserve(m);
-  leaf_edges_.reserve(m);
-
-
-  const size_t est_nodes =
-      std::max<size_t>(1, 4 * (m / std::max<size_t>(1, leaf_cutoff_)) + 16);
-  nodes_.reserve(est_nodes);
-
-  BuildRec(intervals);
-}
 
   bool Empty() const { return nodes_.empty(); }
 
@@ -533,60 +483,38 @@ void Build(const parlay::sequence<Edge>& intervals) {
   void Stab(uintT t, VisitFn&& visit) const {
     if (nodes_.empty()) return;
 
-    auto always_true = [](const Edge&) {
-      return true;
-    };
+    auto always_true = [](const Edge&) { return true; };
 
-    StabNode(
-        0,
-        t,
-        always_true,
-        std::forward<VisitFn>(visit));
+    StabNode(0, t, always_true, std::forward<VisitFn>(visit));
   }
   template <typename PredFn, typename VisitFn>
-void StabParallel(
-    uintT t,
-    PredFn&& pred,
-    VisitFn&& visit) const {
+  void StabParallel(uintT t, PredFn&& pred, VisitFn&& visit) const {
+    if (nodes_.empty()) return;
 
-  if (nodes_.empty()) return;
+    // Keep local objects alive for the entire recursive traversal.
+    auto pred_fn = std::forward<PredFn>(pred);
+    auto visit_fn = std::forward<VisitFn>(visit);
 
-  // Keep local objects alive for the entire recursive traversal.
-  auto pred_fn = std::forward<PredFn>(pred);
-  auto visit_fn = std::forward<VisitFn>(visit);
+    StabNodeParallel(0, t, pred_fn, visit_fn);
+  }
 
-  StabNodeParallel(
-      0,
-      t,
-      pred_fn,
-      visit_fn);
-}
+  template <typename VisitFn>
+  void StabParallel(uintT t, VisitFn&& visit) const {
+    if (nodes_.empty()) return;
 
-template <typename VisitFn>
-void StabParallel(
-    uintT t,
-    VisitFn&& visit) const {
+    auto always_true = [](const Edge&) { return true; };
 
-  if (nodes_.empty()) return;
+    auto visit_fn = std::forward<VisitFn>(visit);
 
-  auto always_true = [](const Edge&) {
-    return true;
-  };
-
-  auto visit_fn = std::forward<VisitFn>(visit);
-
-  StabNodeParallel(
-      0,
-      t,
-      always_true,
-      visit_fn);
-}
+    StabNodeParallel(0, t, always_true, visit_fn);
+  }
 
   template <typename PredFn, typename VisitFn>
   void Overlap(uintT qs, uintT qe, PredFn&& pred, VisitFn&& visit) const {
     if (nodes_.empty()) return;
     if (qs > qe) std::swap(qs, qe);
-    OverlapNode(0, qs, qe, std::forward<PredFn>(pred), std::forward<VisitFn>(visit));
+    OverlapNode(0, qs, qe, std::forward<PredFn>(pred),
+                std::forward<VisitFn>(visit));
   }
 
   template <typename PredFn, typename VisitFn>
@@ -595,15 +523,13 @@ void StabParallel(
   }
 
   template <typename PredFn, typename VisitFn>
-  void ForEachOverlap(uintT qs, uintT qe, PredFn&& pred, VisitFn&& visit) const {
+  void ForEachOverlap(uintT qs, uintT qe, PredFn&& pred,
+                      VisitFn&& visit) const {
     Overlap(qs, qe, std::forward<PredFn>(pred), std::forward<VisitFn>(visit));
   }
 };
 
-// ======================================================
 // IntervalTreeContainer
-// ======================================================
-
 template <typename Weight>
 class IntervalTreeContainer {
  public:
@@ -618,22 +544,21 @@ class IntervalTreeContainer {
 
   uintV num_vertices() const { return n_; }
   size_t num_edges() const { return m_; }
-  size_t out_degree(uintV u) const {
-      return adj_[u].size();
-  }
+  size_t out_degree(uintV u) const { return adj_[u].size(); }
 
   void init(const parlay::sequence<Edge>& edges) {
     // Sort by u to group outgoing edges.
-    auto t0=Clock::now();
+    auto t0 = Clock::now();
     parlay::sequence<Edge> all = edges;
     parlay::sort_inplace(all, [](const Edge& a, const Edge& b) {
       if (a.u != b.u) return a.u < b.u;
-        return a.temporal_info.first < b.temporal_info.first;
+      return a.temporal_info.first < b.temporal_info.first;
     });
 
     m_ = all.size();
-    auto t1=Clock::now();
-         std::cout<<" --- build IvGraph --- "<<secondsSince(t0, t1)<<" seconds to sort edges by (u,st,ed,v)\n";
+    auto t1 = Clock::now();
+    std::cout << " --- build IvGraph --- " << secondsSince(t0, t1)
+              << " seconds to sort edges by (u,st,ed,v)\n";
 
     trees_ = parlay::sequence<CenteredIntervalTree<Edge>>(n_);
     adj_ = parlay::sequence<parlay::sequence<Edge>>(n_);
@@ -642,15 +567,16 @@ class IntervalTreeContainer {
     parlay::sequence<size_t> start(n_ + 1);
 
     parlay::parallel_for(0, n_, [&](size_t u) {
-      auto it = std::lower_bound(
-          all.begin(), all.end(), (uintV)u,
-          [&](const Edge& e, uintV x) { return e.u < x; });
+      auto it =
+          std::lower_bound(all.begin(), all.end(), (uintV)u,
+                           [&](const Edge& e, uintV x) { return e.u < x; });
       start[u] = it - all.begin();
     });
     start[n_] = all.size();
 
-    auto t2=Clock::now();
-    std::cout<<" --- build IvGraph --- "<<secondsSince(t1, t2)<<" seconds to build start index\n";
+    auto t2 = Clock::now();
+    std::cout << " --- build IvGraph --- " << secondsSince(t1, t2)
+              << " seconds to build start index\n";
 
     std::vector<std::pair<size_t, size_t>> blocks;
     blocks.reserve(n_);
@@ -676,46 +602,46 @@ class IntervalTreeContainer {
       blocks.emplace_back(u, v);
       u = v;
     }
-    auto t3=Clock::now();
-    std::cout<<" --- build IvGraph --- "<<secondsSince(t2, t3)<<" seconds to determine blocks for parallel build\n";
+    auto t3 = Clock::now();
+    std::cout << " --- build IvGraph --- " << secondsSince(t2, t3)
+              << " seconds to determine blocks for parallel build\n";
     has_tree_ = parlay::sequence<uint8_t>(n_, 0);
 
-    parlay::parallel_for(0, blocks.size(), [&](size_t bi) {
+    parlay::parallel_for(
+        0, blocks.size(),
+        [&](size_t bi) {
+          auto [ub, ue] = blocks[bi];
 
-      auto [ub, ue] = blocks[bi];
+          for (size_t uu = ub; uu < ue; ++uu) {
+            uintV u = (uintV)uu;
+            size_t l = start[u], r = start[u + 1];
+            size_t deg = r - l;
 
-      for (size_t uu = ub; uu < ue; ++uu) {
+            if (deg == 0) continue;
 
-        uintV u = (uintV)uu;
-        size_t l = start[u], r = start[u + 1];
-        size_t deg = r - l;
+            adj_[u] = parlay::sequence<Edge>(deg);
 
-        if (deg == 0) continue;
+            if (deg >= kParallelThreshold) {
+              parlay::parallel_for(0, deg,
+                                   [&](size_t j) { adj_[u][j] = all[l + j]; });
 
-        adj_[u] = parlay::sequence<Edge>(deg);
+            } else {
+              std::copy(all.begin() + l, all.begin() + r, adj_[u].begin());
+            }
 
-        if (deg >= kParallelThreshold) {
-          parlay::parallel_for(0, deg, [&](size_t j) {
-            adj_[u][j] = all[l + j];
-          });
+            if (deg > kTreeThreshold) {
+              trees_[u].Build(adj_[u]);
+              has_tree_[u] = 1;
+            }
+          }
+        },
+        1);
+    auto t4 = Clock::now();
+    std::cout << " --- build IvGraph --- "
 
-        } else {
-          std::copy(all.begin() + l, all.begin() + r, adj_[u].begin());
-        }
+              << secondsSince(t3, t4)
 
-        if(deg>kTreeThreshold){
-          trees_[u].Build(adj_[u]);
-          has_tree_[u]=1;
-        }
-      }
-
-    }, 1);
-    auto t4=Clock::now();
-      std::cout << " --- build IvGraph --- "
-
-          << secondsSince(t3, t4)
-
-          << " seconds to build trees and adj\n";
+              << " seconds to build trees and adj\n";
   }
 
   // All outgoing edges (no predicate filtering)
@@ -725,107 +651,78 @@ class IntervalTreeContainer {
     return {PredicateKind::kCover, PredicateKind::kCustom};
   }
 
-  size_t num_neighbors(uintV u, const std::vector<Predicate>& predicates) const {
+  size_t num_neighbors(uintV u,
+                       const std::vector<Predicate>& predicates) const {
     size_t cnt = 0;
     query_impl(u, predicates, [&](const Edge&) { cnt++; });
     return cnt;
   }
 
-  // IMPORTANT: temporal_graph.h calls container_.query(u, predicates)
-  parlay::sequence<Edge> query(uintV u, const std::vector<Predicate>& predicates) const {
+  // temporal_graph.h calls container_.query(u, predicates)
+  parlay::sequence<Edge> query(uintV u,
+                               const std::vector<Predicate>& predicates) const {
     parlay::sequence<Edge> out;
     query_impl(u, predicates, [&](const Edge& e) { out.push_back(e); });
     return out;
   }
-  
+
   template <typename Visitor>
-  void for_each(uintV u, const std::vector<Predicate>& predicates, Visitor&& vis) const {
+  void for_each(uintV u, const std::vector<Predicate>& predicates,
+                Visitor&& vis) const {
     query_impl(u, predicates, std::forward<Visitor>(vis));
   }
-  
-  template <typename Visitor>
-  void for_each_cover(
-      uintV u,
-      uintT t,
-      Visitor&& vis) const {
 
+  template <typename Visitor>
+  void for_each_cover(uintV u, uintT t, Visitor&& vis) const {
     if (has_tree_[u]) {
-      trees_[u].Stab(
-          t,
-          std::forward<Visitor>(vis));
+      trees_[u].Stab(t, std::forward<Visitor>(vis));
     } else {
       const auto& edges = adj_[u];
-      const size_t d=edges.size();
-      if (d >= kParallelThreshold) {
-        parlay::parallel_for(0, d, [&](size_t i) {
-          const auto& e = edges[i];
-          if (e.temporal_info.first <= t &&
-              t <= e.temporal_info.second) {
-            vis(e);
-          }
-        },1000);
-      }
-      else{
-        for (const auto& e : adj_[u]) {
-          if (e.temporal_info.first <= t &&
-              t <= e.temporal_info.second) {
-            vis(e);
-         }
+      for (const auto& e : edges) {
+        if (e.temporal_info.first <= t && t <= e.temporal_info.second) {
+          vis(e);
         }
       }
     }
   }
   template <typename Visitor>
-void for_each_cover_parallel(
-    uintV u,
-    uintT t,
-    Visitor&& vis) const {
+  void for_each_cover_parallel(uintV u, uintT t, Visitor&& vis) const {
+    // Indexed path
+    if (has_tree_[u]) {
+      trees_[u].StabParallel(t, std::forward<Visitor>(vis));
+      return;
+    }
 
-  // ------------------------------------------------------------
-  // Indexed path
-  // ------------------------------------------------------------
-  if (has_tree_[u]) {
-    trees_[u].StabParallel(
-        t,
-        std::forward<Visitor>(vis));
+    // Raw adjacency path
+    const auto& edges = adj_[u];
+    const size_t d = edges.size();
 
-    return;
-  }
+    if (d >= kParallelThreshold) {
+      parlay::parallel_for(
+          0, d,
+          [&](size_t i) {
+            const auto& e = edges[i];
 
-  // ------------------------------------------------------------
-  // Raw adjacency path
-  // ------------------------------------------------------------
-  const auto& edges = adj_[u];
-  const size_t d = edges.size();
+            if (e.temporal_info.first <= t && t <= e.temporal_info.second) {
+              vis(e);
+            }
+          },
+          kGrainSize);
 
-  if (d >= kParallelThreshold) {
-    parlay::parallel_for(
-        0,
-        d,
-        [&](size_t i) {
-          const auto& e = edges[i];
-
-          if (e.temporal_info.first <= t &&
-              t <= e.temporal_info.second) {
-            vis(e);
-          }
-        },
-        kGrainSize);
-
-  } else {
-    for (const auto& e : edges) {
-      if (e.temporal_info.first <= t &&
-          t <= e.temporal_info.second) {
-        vis(e);
+    } else {
+      for (const auto& e : edges) {
+        if (e.temporal_info.first <= t && t <= e.temporal_info.second) {
+          vis(e);
+        }
       }
     }
   }
-}
-
 
   void ReadFromPbbsFile(const std::string& filename) {
     std::ifstream ifs(filename);
-    if (!ifs) throw std::runtime_error("IntervalTreeContainer::ReadFromPbbsFile: cannot open file");
+    if (!ifs)
+      throw std::runtime_error(
+          "IntervalTreeContainer::ReadFromPbbsFile: cannot open file");
 
     parlay::sequence<Edge> edges;
     uintV u, v;
@@ -851,7 +748,8 @@ void for_each_cover_parallel(
 
  private:
   template <typename Visitor>
-  void query_impl(uintV u, const std::vector<Predicate>& predicates, Visitor &&vis) const {
+  void query_impl(uintV u, const std::vector<Predicate>& predicates,
+                  Visitor&& vis) const {
     if (predicates.empty()) {
       for (const auto& e : adj_[u]) vis(e);
       return;
@@ -873,7 +771,7 @@ void for_each_cover_parallel(
       return MatchAllPredicates(predicates, e);
     };
 
-    if (has_cover&&has_tree_[u]) {
+    if (has_cover && has_tree_[u]) {
       trees_[u].Stab(t, pass_all, vis);
     } else {
       for (const auto& e : adj_[u]) {

@@ -19,6 +19,7 @@
 #include "utils/atomic.h"
 #include "temporal_graph.h"
 #include "interval_tree.h"
+#include "cpam_container.h"
 #include "utils/temporal_bfs_profile.h"
 
 // --------------- Common gflags ---------------
@@ -56,6 +57,8 @@ DEFINE_bool(bidirectional, true, "add reverse edges for undirected semantics");
 DEFINE_string(graph_type, "timestamp",
               "temporal graph type: 'timestamp', 'interval', or 'both'; "
               "default is 'both'");
+DEFINE_string(interval_container, "interval_tree",
+              "interval graph container: 'interval_tree' or 'cpam'");
 
 // --------------- Type aliases ---------------
 
@@ -65,8 +68,8 @@ using TEdge = TemporalEdge<Weight, Timestamp>;
 using Pred = TemporalPredicate<Timestamp, TEdge>;
 
 
-
 using IvGraph = TemporalGraph<Weight, TimeInterval, IntervalTreeContainer<Weight>>;
+using IvGraphCPAM =TemporalGraph<Weight,TimeInterval,CPAMContainer<Weight, TimeInterval>>;
 using IvEdge  = TemporalEdge<Weight, TimeInterval>;
 using IvPred  = TemporalPredicate<TimeInterval, IvEdge>;
 
@@ -291,7 +294,8 @@ inline TGraph LoadTimestampGraph() {
   }
 }
 
-inline IvGraph LoadIntervalGraph() {
+template <class Graph>
+inline Graph LoadIntervalGraphAs() {
   if (FLAGS_input.empty()) {
     std::cerr << "Error: --input is required\n";
     std::exit(1);
@@ -330,7 +334,7 @@ inline IvGraph LoadIntervalGraph() {
       });
    }
 
-    return IvGraph(max_v + 1, edges);
+    return Graph(max_v + 1, edges);
   } else if (FLAGS_format == "bin") {
     auto [updates, n_raw] =
         IO::get_unweighted_graph_edges<uint32_t, uint32_t>(
@@ -442,9 +446,9 @@ inline IvGraph LoadIntervalGraph() {
     }
     auto t3 = Clock::now();
     std::cout<<SecondsSince(t2, t3)<<" seconds to convert sorted updates to intervals for " << FLAGS_input << "\n";
-    auto g=IvGraph((uintV)n_raw, edges);
+    auto g=Graph((uintV)n_raw, edges);
       auto t4 = Clock::now();
-      std::cout<<SecondsSince(t3, t4)<<" seconds to build IvGraph from intervals for " << FLAGS_input << "\n";
+      std::cout<<SecondsSince(t3, t4)<<" seconds to build interval graph from intervals for " << FLAGS_input << "\n";
     return g;
   } else {
     std::cerr << "Error: unknown interval --format=" << FLAGS_format
@@ -452,7 +456,12 @@ inline IvGraph LoadIntervalGraph() {
     std::exit(1);
   }
 }
-
+  inline IvGraph LoadIntervalGraph() {
+    return LoadIntervalGraphAs<IvGraph>();
+  }
+  inline IvGraphCPAM LoadIntervalGraphCPAM() {
+    return LoadIntervalGraphAs<IvGraphCPAM>();
+  }
 // --------------- All vertices helper ---------------
 
 inline VertexSet AllVertices(uintV n) {

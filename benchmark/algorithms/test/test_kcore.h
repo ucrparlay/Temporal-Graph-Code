@@ -35,7 +35,8 @@ void RunTimestampTemporalKCoreHBBenchmark(const TGraph& G,int32_t ts_start, int3
     std::cout << "[temporal_kcore_hb] avg_time_s=" << (total_time / FLAGS_rounds)
               << " largest_core=" << last_largest << "\n";
 }
-void RunIntervalTemporalKCoreHBBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_end) {
+template <class Graph>
+void RunIntervalTemporalKCoreHBBenchmark(const Graph& G,int32_t ts_start, int32_t ts_end) {
     auto preds = MakeIntervalPredicates(ts_start, ts_end);
 
     std::cout << "[temporal_kcore_hb] ts_window=[" << ts_start << ","
@@ -50,13 +51,13 @@ void RunIntervalTemporalKCoreHBBenchmark(const IvGraph& G,int32_t ts_start, int3
     }
 
     RunWarmup("[temporal_kcore_hb]",
-              [&]() { return TemporalKCoreHB<IvGraph, IvEdge, IvPred>(G, preds); });
+              [&]() { return TemporalKCoreHB<Graph, IvEdge, IvPred>(G, preds); });
 
     double total_time = 0.0;
     uintV last_largest = 0;
     for (uint32_t r = 0; r < FLAGS_rounds; r++) {
       auto t0 = Clock::now();
-      auto result = TemporalKCoreHB<IvGraph, IvEdge, IvPred>(G, preds);
+      auto result = TemporalKCoreHB<Graph, IvEdge, IvPred>(G, preds);
       auto t1 = Clock::now();
       double elapsed = SecondsSince(t0, t1);
       total_time += elapsed;
@@ -107,7 +108,8 @@ void RunTimestampStaticKCoreHBBenchmark(const TGraph& G,int32_t ts_start, int32_
               << " largest_core=" << last_largest
               << " extract_s=" << extract_time << "\n";
 }
-void RunIntervalStaticKCoreHBBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_end) {
+template <class Graph>
+void RunIntervalStaticKCoreHBBenchmark(const Graph& G,int32_t ts_start, int32_t ts_end) {
     auto preds = MakeIntervalPredicates(ts_start, ts_end);
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
     StaticGraph SG = std::move(eg);
@@ -183,8 +185,8 @@ void RunTimestampStaticKCoreBenchmark(const TGraph& G,int32_t ts_start, int32_t 
               << " extract_s=" << extract_time << "\n";
 }
 
-
-void RunIntervalStaticKCoreBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_end) {
+template <class Graph>
+void RunIntervalStaticKCoreBenchmark(const Graph& G,int32_t ts_start, int32_t ts_end) {
     auto preds = MakeIntervalPredicates(ts_start, ts_end);
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
     StaticGraph SG = std::move(eg);
@@ -256,8 +258,8 @@ void RunTimestampTemporalKCoreBenchmark(const TGraph& G,int32_t ts_start, int32_
     std::cout << "[temporal_kcore] avg_time_s=" << (total_time / FLAGS_rounds)
               << " largest_core=" << last_largest << "\n";
 }
-
-void RunIntervalTemporalKCoreBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_end) {
+template <class Graph>
+void RunIntervalTemporalKCoreBenchmark(const Graph& G,int32_t ts_start, int32_t ts_end) {
     auto preds = MakeIntervalPredicates(ts_start, ts_end);
 
     std::cout << "[temporal_kcore] ts_window=[" << ts_start << ","
@@ -272,13 +274,13 @@ void RunIntervalTemporalKCoreBenchmark(const IvGraph& G,int32_t ts_start, int32_
              "Consider using --bidirectional=true.\n";
     }
 
-    RunWarmup("[temporal_kcore]", [&]() { return TemporalKCore<IvGraph, IvEdge, IvPred>(G, preds); });
+    RunWarmup("[temporal_kcore]", [&]() { return TemporalKCore<Graph, IvEdge, IvPred>(G, preds); });
 
     double total_time = 0.0;
     uintV last_largest = 0;
     for (uint32_t r = 0; r < FLAGS_rounds; r++) {
       auto t0 = Clock::now();
-      auto result = TemporalKCore<IvGraph, IvEdge, IvPred>(G, preds);
+      auto result = TemporalKCore<Graph, IvEdge, IvPred>(G, preds);
       auto t1 = Clock::now();
       double elapsed = SecondsSince(t0, t1);
       total_time += elapsed;
@@ -412,8 +414,9 @@ void RunTimestampStaticKCoreKBenchmark(
             << "\n";
 }
 
+template <class Graph>
 void RunIntervalTemporalKCoreKBenchmark(
-    const IvGraph& G, int32_t ts_start, int32_t ts_end, uintV K,
+    const Graph& G, int32_t ts_start, int32_t ts_end, uintV K,
     kcore_fixed_sampled::KCoreKImpl impl, uintV min_slack) {
   auto preds = MakeIntervalPredicates(ts_start, ts_end);
 
@@ -432,7 +435,7 @@ void RunIntervalTemporalKCoreKBenchmark(
   }
 
   RunWarmup("[temporal_kcore_k]", [&]() {
-    return TemporalKCoreFixedSelect<IvGraph, IvEdge, IvPred>(
+    return TemporalKCoreFixedSelect<Graph, IvEdge, IvPred>(
         G, preds, K, impl, min_slack);
   });
 
@@ -441,7 +444,7 @@ void RunIntervalTemporalKCoreKBenchmark(
 
   for (uint32_t r = 0; r < FLAGS_rounds; ++r) {
     auto t0 = Clock::now();
-    auto result = TemporalKCoreFixedSelect<IvGraph, IvEdge, IvPred>(
+    auto result = TemporalKCoreFixedSelect<Graph, IvEdge, IvPred>(
         G, preds, K, impl, min_slack);
     auto t1 = Clock::now();
 
@@ -464,8 +467,9 @@ void RunIntervalTemporalKCoreKBenchmark(
             << "\n";
 }
 
+template <class Graph>
 void RunIntervalStaticKCoreKBenchmark(
-    const IvGraph& G, int32_t ts_start, int32_t ts_end, uintV K,
+    const Graph& G, int32_t ts_start, int32_t ts_end, uintV K,
     kcore_fixed_sampled::KCoreKImpl impl, uintV min_slack) {
   auto preds = MakeIntervalPredicates(ts_start, ts_end);
   auto [eg, extract_time] = ExtractStaticGraph(G, preds);

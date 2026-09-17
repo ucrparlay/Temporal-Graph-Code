@@ -44,7 +44,8 @@ void RunTimestampTemporalPageRankBenchmark(const TGraph& G,int32_t ts_start, int
     std::cout << "[temporal_pagerank] avg_time_s=" << (total_time / FLAGS_rounds)
               << " converged_iters=" << last_iters << "\n";
 }
-void RunIntervalTemporalPageRankBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_end) {
+template <class Graph>
+void RunIntervalTemporalPageRankBenchmark(const Graph& G,int32_t ts_start, int32_t ts_end) {
     auto preds =  MakeIntervalPredicates(ts_start, ts_end);
 
     std::cout << "[temporal_pagerank] ts_window=[" << ts_start << ","
@@ -55,13 +56,13 @@ void RunIntervalTemporalPageRankBenchmark(const IvGraph& G,int32_t ts_start, int
               << " rounds=" << FLAGS_rounds
               << " graph_type=interval\n";
 
-    RunWarmup("[temporal_pagerank]", [&]() { return TemporalPageRank<IvGraph, IvEdge, IvPred>(G, preds, (int)FLAGS_max_iters, FLAGS_damping, FLAGS_epsilon); });
+    RunWarmup("[temporal_pagerank]", [&]() { return TemporalPageRank<Graph, IvEdge, IvPred>(G, preds, (int)FLAGS_max_iters, FLAGS_damping, FLAGS_epsilon); });
 
     double total_time = 0.0;
     int last_iters = 0;
     for (uint32_t r = 0; r < FLAGS_rounds; r++) {
       auto t0 = Clock::now();
-      auto result = TemporalPageRank<IvGraph, IvEdge, IvPred>(
+      auto result = TemporalPageRank<Graph, IvEdge, IvPred>(
     G, preds, (int)FLAGS_max_iters, FLAGS_damping, FLAGS_epsilon);
       auto t1 = Clock::now();
       double elapsed = SecondsSince(t0, t1);
@@ -136,7 +137,8 @@ void RunTimestampStaticPageRankBenchmark(const TGraph& G,int32_t ts_start, int32
               << " converged_iters=" << last_iters
               << " extract_s=" << extract_time << "\n";
 }
-void RunIntervalStaticPageRankBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_end) {
+template <class Graph>
+void RunIntervalStaticPageRankBenchmark(const Graph& G,int32_t ts_start, int32_t ts_end) {
     auto preds = MakeIntervalPredicates(ts_start, ts_end);
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
     StaticGraph SG = std::move(eg);

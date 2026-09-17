@@ -26,16 +26,13 @@ void TemporalFilterAllEdges(
 
   parlay::parallel_for(0, n, [&](size_t uu) {
     const uintV u = static_cast<uintV>(uu);
-
     size_t local_count = 0;
-
     G.for_each_edge(
         u,
         predicates,
         [&](const auto& /* edge */) {
           ++local_count;
         });
-
     per_vertex_counts[uu] = local_count;
   });
 }

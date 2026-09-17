@@ -161,16 +161,18 @@ void RunTimestampStaticSCCBenchmark(const TGraph& G, int32_t ts_start,
                                                  ts_start, ts_end);
 }
 
-void RunIntervalTemporalSCCBenchmark(const IvGraph& G, int32_t ts_start,
+template <class Graph>
+void RunIntervalTemporalSCCBenchmark(const Graph& G, int32_t ts_start,
                                      int32_t ts_end) {
   auto preds = MakeIntervalPredicates(ts_start, ts_end);
-  RunTemporalSCCBenchmarkImpl<IvGraph, IvEdge, IvPred>(G, preds, "interval",
+  RunTemporalSCCBenchmarkImpl<Graph, IvEdge, IvPred>(G, preds, "interval",
                                                        ts_start, ts_end);
 }
 
-void RunIntervalStaticSCCBenchmark(const IvGraph& G, int32_t ts_start,
+template <class Graph>
+void RunIntervalStaticSCCBenchmark(const Graph& G, int32_t ts_start,
                                    int32_t ts_end) {
   auto preds = MakeIntervalPredicates(ts_start, ts_end);
-  RunStaticSCCBenchmarkImpl<IvGraph, IvEdge, IvPred>(G, preds, "interval",
+  RunStaticSCCBenchmarkImpl<Graph, IvEdge, IvPred>(G, preds, "interval",
                                                      ts_start, ts_end);
 }

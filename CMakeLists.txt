@@ -20,6 +20,7 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party/AM-tree)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party/parlaylib/include)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party/PAM/include)
+include_directories(SYSTEM ${CMAKE_CURRENT_SOURCE_DIR}/third_party/CPAM/include)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/benchmark)
 

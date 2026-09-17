@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "csr.h"
+#include "interval_tree.h"
+#include "cpam_container.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
 #include "predicate.h"
@@ -133,17 +135,28 @@ class TemporalGraph {
   }
 
   template <class Visitor>
-  void for_each_edge(uintV u, const std::vector<Predicate>& predicates, Visitor&& vis) const {
+  void for_each_edge(
+      uintV u,
+      const std::vector<Predicate>& predicates,
+      Visitor&& vis) const { 
     if constexpr (detail::has_for_each<Container, Predicate, Edge>::value) {
-      if (predicates[0].kind()== PredicateKind::kCover) { 
-        container_.for_each_cover(u, (uintT)predicates[0].ts(), std::forward<Visitor>(vis));
+      if (!predicates.empty() &&
+          predicates[0].kind() == PredicateKind::kCover) {
+        container_.for_each_cover(
+            u,
+            static_cast<uintT>(predicates[0].ts()),
+            std::forward<Visitor>(vis));
+      } else {
+        container_.for_each(
+            u,
+            predicates,
+            std::forward<Visitor>(vis));
       }
-      else
-      container_.for_each(u, predicates, std::forward<Visitor>(vis));
     } else {
-      // fallback: materialize then visit
       auto es = get_edges(u, predicates);
-      for (const auto& e : es) vis(e);
+      for (const auto& e : es) {
+        vis(e);
+      }
     }
   }
   template <class Visitor>
@@ -225,7 +238,6 @@ void for_each_edge_parallel(
         n_ = container_.num_vertices();
       }
     } else {
-      // If your CSR doesn't support this loader, keep behavior explicit.
       throw std::runtime_error("ReadFromPbbsFile not supported by this Container");
     }
   }
@@ -238,8 +250,6 @@ void for_each_edge_parallel(
     size_t m() const { return edges.size(); }
   };
 
-  // FAST extraction using num_neighbors + for_each_edge (works for any container;
-  // CSR will fallback-materialize per u, interval tree stays streaming fast).
   ExtractedGraph extract_graph(const std::vector<Predicate>& predicates) const {
     uintV n = num_vertices();
     parlay::sequence<size_t> deg(n);
@@ -264,7 +274,6 @@ void for_each_edge_parallel(
     return ExtractedGraph{n, std::move(offsets), std::move(out)};
   }
 
-  // Brute-force extraction for interval graphs only (scans get_edges_ref(u)).
   template <typename PredFn, typename TI = TemporalInfo>
   typename std::enable_if<std::is_same<TI, TimeInterval>::value, ExtractedGraph>::type
   extract_graph_bruteforce(uintT t, PredFn pred_fun) const {

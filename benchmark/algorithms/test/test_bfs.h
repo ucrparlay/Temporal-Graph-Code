@@ -72,8 +72,8 @@ void RunTimestampTemporalBFSBenchmark(const TGraph& G,int32_t ts_start, int32_t 
     ReportTopKBfs("[temporal_bfs]", results, FLAGS_top_sources);
 
 }
-
-void RunIntervalTemporalBFSBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_end) {
+template <class Graph>
+void RunIntervalTemporalBFSBenchmark(const Graph& G,int32_t ts_start, int32_t ts_end) {
 
     auto preds = MakeIntervalPredicates(ts_start, ts_end);
     auto sources = PickSources(G.num_vertices(), FLAGS_num_sources, FLAGS_source_seed);
@@ -91,10 +91,10 @@ void RunIntervalTemporalBFSBenchmark(const IvGraph& G,int32_t ts_start, int32_t 
         auto results = RunBfsAcrossSources(
             "[temporal_bfs]", sources, [&](uintV src) -> size_t {
             if (FLAGS_temporal_bfs_use_streaming) {
-                return TemporalBFS_StreamingHybrid<IvGraph, IvEdge, IvPred>(
+                return TemporalBFS_StreamingHybrid<Graph, IvEdge, IvPred>(
                     src, G, preds, FLAGS_temporal_bfs_degree_threshold);
             }
-            return TemporalBFS<IvGraph, IvEdge, IvPred>(src, G, preds);
+            return TemporalBFS<Graph, IvEdge, IvPred>(src, G, preds);
             });
         ReportTopKBfs("[temporal_bfs]", results, FLAGS_top_sources);
     }
@@ -126,8 +126,8 @@ void RunTimestampStaticBFSBenchmark(const TGraph& G,int32_t ts_start, int32_t ts
               << " mode=" << (FLAGS_run_static_serial_once ? "serial" : "parallel")
               << "\n";
 }
-
-void RunIntervalStaticBFSBenchmark(const IvGraph& G,int32_t ts_start, int32_t ts_end) {
+template <class Graph>
+void RunIntervalStaticBFSBenchmark(const Graph& G,int32_t ts_start, int32_t ts_end) {
     auto preds = MakeIntervalPredicates(ts_start, ts_end);
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
     StaticGraph SG = std::move(eg);
