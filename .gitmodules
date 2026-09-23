@@ -34,3 +34,6 @@
 [submodule "third_party/CPAM"]
 	path = third_party/CPAM
 	url = https://github.com/ParAlg/CPAM.git
+#[submodule "baselines/Querying-Cohesive-Subgraphs-in-Temporal-Graphs"]
+#	path = baselines/Querying-Cohesive-Subgraphs-in-Temporal-Graphs
+#	url = https://github.com/blue-fox-maker/Querying-Cohesive-Subgraphs-in-Temporal-Graphs.git
