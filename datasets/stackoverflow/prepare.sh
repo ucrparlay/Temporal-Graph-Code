@@ -1,4 +1,3 @@
-#!/bin/bash
 set -euo pipefail
 
 : "${DATASET_DIR:?Please set DATASET_DIR first}"
