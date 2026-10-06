@@ -141,8 +141,6 @@ CCResult old_TemporalCC(const GraphT& G, const std::vector<PredT>& preds) {
 }
 
 
-// ----------------------- temporal CC (union-find) -----------------------
-
 template <class GraphT, class EdgeT, class PredT>
 CCResult TemporalCC(const GraphT& G, const std::vector<PredT>& preds) {
   uintV n = G.num_vertices();

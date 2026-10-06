@@ -9,9 +9,12 @@ DATASET_PATH="$DATASET_DIR/wikipedia"
 ORIGINAL_BIN_FILE="$DATASET_PATH/original.bin"
 ORIGINAL_TXT_FILE="$DATASET_PATH/original.txt"
 INTERVAL_TXT_FILE="$DATASET_PATH/interval.txt"
+INTERVAL_BIN_FILE="$DATASET_PATH/interval.bin"
 TIMESTAMP_TXT_FILE="$DATASET_PATH/timestamp.txt"
 TIMESTAMP_BIN_FILE="$DATASET_PATH/timestamp.bin"
 QUERY_FILE="$DATASET_PATH/timestamp_query.txt"
+SOURCES_FILE="$DATASET_PATH/sources.txt"
+INTERVAL_QUERY_FILE="$DATASET_PATH/interval_query.txt"
 
 mkdir -p "$DATASET_PATH"
 
@@ -52,6 +55,16 @@ else
         "$INTERVAL_TXT_FILE"
 fi
 
+# Convert interval TXT to BIN
+if [ -f "$INTERVAL_BIN_FILE" ]; then
+    echo "[Skip] $INTERVAL_BIN_FILE already exists."
+else
+    echo "[Convert] Converting interval TXT to BIN..."
+    python3 "$SCRIPT_DIR/../tools/interval_txt_to_bin.py" \
+        "$INTERVAL_TXT_FILE" \
+        "$INTERVAL_BIN_FILE"
+fi
+
 # Convert interval TXT to timestamp TXT
 if [ -f "$TIMESTAMP_TXT_FILE" ]; then
     echo "[Skip] $TIMESTAMP_TXT_FILE already exists."
@@ -81,6 +94,28 @@ else
         -r 0.8 \
         -n 20 \
         -o "$QUERY_FILE"
+fi
+
+# Find top-10 highest-degree source vertices
+if [ -f "$SOURCES_FILE" ]; then
+    echo "[Skip] $SOURCES_FILE already exists."
+else
+    echo "[Source] Finding top-10 highest-degree vertices..."
+    python3 "$SCRIPT_DIR/../tools/find_sources.py" \
+        "$TIMESTAMP_TXT_FILE" \
+        -n 10 \
+        -o "$SOURCES_FILE"
+fi
+
+# Generate interval point queries
+if [ -f "$INTERVAL_QUERY_FILE" ]; then
+    echo "[Skip] $INTERVAL_QUERY_FILE already exists."
+else
+    echo "[Query] Generating 20 interval point queries..."
+    python3 "$SCRIPT_DIR/../tools/generate_interval_queries.py" \
+        "$INTERVAL_TXT_FILE" \
+        -n 20 \
+        -o "$INTERVAL_QUERY_FILE"
 fi
 
 echo "[Done] Wikipedia dataset is ready."

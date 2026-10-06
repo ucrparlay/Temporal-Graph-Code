@@ -15,6 +15,85 @@ DEFINE_string(modes, "temporal",
               "comma-separated list of modes to run "
               "(supported: temporal, static)");
 
+static std::vector<int32_t>
+ParseTimestampSeq(const std::string& s) {
+    std::vector<int32_t> result;
+
+    if (s.empty()) {
+        return result;
+    }
+
+    std::stringstream ss(s);
+    std::string token;
+
+    while (std::getline(ss, token, ',')) {
+        if (token.empty()) {
+            continue;
+        }
+
+        long long value;
+        try {
+            value = std::stoll(token);
+        } catch (const std::exception&) {
+            throw std::invalid_argument(
+                "Invalid timestamp: " + token);
+        }
+
+        if (value < std::numeric_limits<int32_t>::min() ||
+            value > std::numeric_limits<int32_t>::max()) {
+            throw std::out_of_range(
+                "Timestamp out of int32_t range: " + token);
+        }
+
+        result.push_back(static_cast<int32_t>(value));
+    }
+
+    return result;
+}
+
+
+static std::vector<std::pair<int32_t, int32_t>>
+GetTimestampQueries() {
+    const auto starts = ParseTimestampSeq(FLAGS_ts_start_seq);
+    const auto ends = ParseTimestampSeq(FLAGS_ts_end_seq);
+
+    // No sequence provided: use the original single query.
+    if (starts.empty() && ends.empty()) {
+        return {{
+            static_cast<int32_t>(FLAGS_ts_start),
+            static_cast<int32_t>(FLAGS_ts_end)
+        }};
+    }
+
+    // Sequence arguments must appear together.
+    if (starts.empty() || ends.empty()) {
+        throw std::invalid_argument(
+            "--ts_start_seq and --ts_end_seq must be specified together");
+    }
+
+    if (starts.size() != ends.size()) {
+        throw std::invalid_argument(
+            "--ts_start_seq and --ts_end_seq must have the same length");
+    }
+
+    std::vector<std::pair<int32_t, int32_t>> queries;
+    queries.reserve(starts.size());
+
+    for (size_t i = 0; i < starts.size(); ++i) {
+        if (starts[i] > ends[i]) {
+            throw std::invalid_argument(
+                "Invalid timestamp window at index " +
+                std::to_string(i) + ": [" +
+                std::to_string(starts[i]) + "," +
+                std::to_string(ends[i]) + "]");
+        }
+
+        queries.emplace_back(starts[i], ends[i]);
+    }
+
+    return queries;
+}
+
 template <class Graph>
 void RunIntervalFilterBenchmark(
     const Graph& G,
@@ -169,22 +248,62 @@ void RunIntervalTemporalBFSBenchmark(const Graph& G,
         "[temporal_bfs]", sources, [&](uintV src) -> size_t {
             //return TemporalBFS_StreamingHybrid<IvGraph, IvEdge, IvPred>(src, G, preds, 128);
          //  return TemporalBFS_old<IvGraph, IvEdge, IvPred>(src, G, preds);
-            return TemporalBFS_LigraStyle<Graph, IvEdge, IvPred>(src, G, preds,false);
+            return TemporalBFS_LigraStyle<Graph, IvEdge, IvPred>(src, G, preds,true);
         });
 
     ReportTopKBfs("[temporal_bfs]", results, FLAGS_top_sources);
 }
 template <class Graph>
-void run_benchmarks(Graph &G){
-    if (FLAGS_modes == "static") {
-        RunIntervalStaticCCBenchmark(G,FLAGS_ts_start,FLAGS_ts_end);
-        RunIntervalStaticKCoreHBBenchmark(G,FLAGS_ts_start,FLAGS_ts_end);
-        RunIntervalStaticBFSBenchmark(G,FLAGS_ts_start,FLAGS_ts_end);
+void run_benchmarks(Graph& G) {
+    const auto queries = GetTimestampQueries();
+
+    std::cout << "[queries] count="
+              << queries.size()
+              << "\n";
+
+    for (size_t i = 0; i < queries.size(); ++i) {
+        const auto [ts_start, ts_end] = queries[i];
+
+        std::cout
+            << "\n========== Query "
+            << (i + 1)
+            << "/"
+            << queries.size()
+            << " ts_window=["
+            << ts_start
+            << ","
+            << ts_end
+            << "] ==========\n";
+
+        if (FLAGS_modes == "static") {
+            RunIntervalStaticCCBenchmark(
+                G, ts_start, ts_end);
+
+            RunIntervalStaticKCoreHBBenchmark(
+                G, ts_start, ts_end);
+
+            RunIntervalStaticBFSBenchmark(
+                G, ts_start, ts_end);
+
+        } else if (FLAGS_modes == "temporal") {
+            // RunIntervalFilterBenchmark(
+            //     G, ts_start, ts_end);
+
+            RunIntervalTemporalCCBenchmark(
+                G, ts_start, ts_end);
+
+            RunIntervalTemporalKCoreHBBenchmark(
+                G, ts_start, ts_end);
+
+            RunIntervalTemporalBFSBenchmark(
+                G, ts_start, ts_end);
+
+        } else {
+            throw std::invalid_argument(
+                "Unknown --modes=" + FLAGS_modes +
+                " (supported: temporal, static)");
+        }
     }
-        RunIntervalFilterBenchmark(G,FLAGS_ts_start,FLAGS_ts_end);
-        RunIntervalTemporalCCBenchmark(G,FLAGS_ts_start,FLAGS_ts_end);
-        RunIntervalTemporalKCoreHBBenchmark(G,FLAGS_ts_start,FLAGS_ts_end);
-        RunIntervalTemporalBFSBenchmark(G,FLAGS_ts_start,FLAGS_ts_end);
 }
 int main(int argc, char** argv) {
     gflags::ParseCommandLineFlags(&argc, &argv, true);

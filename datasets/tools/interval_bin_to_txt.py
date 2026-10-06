@@ -2,9 +2,14 @@ import argparse
 import os
 import struct
 
-
 INSERT = 0
 DELETE = 1
+
+HEADER_FORMAT = "<QQQBBBBB3x"
+HEADER_SIZE = 32
+
+RECORD_FORMAT = "<IIIB"
+RECORD_SIZE = 13
 
 
 def main():
@@ -16,10 +21,12 @@ def main():
     parser.add_argument("--tmax", type=int, default=0)
     args = parser.parse_args()
 
-    with open(args.input, "rb") as fin:
-        header = fin.read(32)
+    file_size = os.path.getsize(args.input)
 
-        if len(header) != 32:
+    with open(args.input, "rb") as fin:
+        header = fin.read(HEADER_SIZE)
+
+        if len(header) != HEADER_SIZE:
             raise ValueError("Invalid binary file: header is not 32 bytes")
 
         (
@@ -31,36 +38,35 @@ def main():
             timestamp_type,
             directed,
             weight_type,
-        ) = struct.unpack("<QQQBBBBB3x", header)
+        ) = struct.unpack(HEADER_FORMAT, header)
 
-        payload_size = os.path.getsize(args.input) - 32
-
-        if total_updates == 0:
-            raise ValueError("Dataset has 0 updates")
-
-        record_size = payload_size // total_updates
-
-        if payload_size % total_updates != 0:
-            raise ValueError("Invalid binary payload size")
-
-        if record_size == 13:
-            record_format = "<IIBI"
-        elif record_size == 16:
-            record_format = "<IIB3xI"
-        else:
+        if signal != 0:
             raise ValueError(
-                f"Unsupported update record size: {record_size} bytes"
+                f"Expected an update graph (signal=0), got signal={signal}"
+            )
+
+        expected_size = HEADER_SIZE + total_updates * RECORD_SIZE
+
+        if file_size != expected_size:
+            raise ValueError(
+                f"Invalid file size: got {file_size}, "
+                f"expected {expected_size} "
+                f"({total_updates} updates x {RECORD_SIZE} bytes)"
             )
 
         updates = []
 
         for _ in range(total_updates):
-            data = fin.read(record_size)
+            data = fin.read(RECORD_SIZE)
 
-            if len(data) != record_size:
+            if len(data) != RECORD_SIZE:
                 raise ValueError("Unexpected end of file")
 
-            u, v, op, ts = struct.unpack(record_format, data)
+            u, v, ts, op = struct.unpack(RECORD_FORMAT, data)
+
+            if op != INSERT and op != DELETE:
+                raise ValueError(f"Invalid update operation: {op}")
+
             updates.append((u, v, op, ts))
 
     if not updates:
@@ -98,7 +104,6 @@ def main():
         cur_st = 0
 
         for u, v, op, ts in updates:
-
             if cur_u is None or u != cur_u or v != cur_v:
                 if active:
                     emit(cur_u, cur_v, cur_st, tmax - 1)
@@ -112,7 +117,7 @@ def main():
                     active = True
                     cur_st = ts
 
-            else:
+            elif op == DELETE:
                 if active:
                     ed = 0 if ts == 0 else ts - 1
                     emit(cur_u, cur_v, cur_st, ed)
@@ -122,10 +127,10 @@ def main():
             emit(cur_u, cur_v, cur_st, tmax - 1)
 
     print(f"Vertices:      {num_vertices}")
+    print(f"Unique edges:  {num_unique_edges}")
     print(f"Updates:       {total_updates}")
     print(f"Timestamp:     [{min_ts}, {max_ts}]")
     print(f"tmax:          {tmax}")
-    print(f"Record size:   {record_size}")
     print(f"Wrote:         {args.output}")
 
 

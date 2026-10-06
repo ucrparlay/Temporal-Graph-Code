@@ -279,6 +279,8 @@ inline TGraph LoadTimestampGraph() {
     size_t num_tuples = tuples.size();
     size_t total = FLAGS_bidirectional ? num_tuples * 2 : num_tuples;
     parlay::sequence<TEdge> edges(total);
+      
+    auto t3 = Clock::now();
     parlay::parallel_for(0, num_tuples, [&](size_t i) {
       auto [u, v, ts] = tuples[i];
       edges[i] = {(uintV)u, (uintV)v, 1, (Timestamp)ts};
@@ -286,6 +288,9 @@ inline TGraph LoadTimestampGraph() {
         edges[num_tuples + i] = {(uintV)v, (uintV)u, 1, (Timestamp)ts};
       }
     });
+    auto t4 = Clock::now();
+    std::cout<<SecondsSince(t3, t4)<<" seconds to build timestamp graph for " << FLAGS_input << "\n";
+
     return TGraph(n, edges);
   } else {
     std::cerr << "Error: unknown --format=" << FLAGS_format
