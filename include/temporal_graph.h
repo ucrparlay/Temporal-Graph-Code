@@ -10,7 +10,7 @@
 
 #include "csr.h"
 #include "interval_tree.h"
-#include "cpam_container.h"
+#include "blocked_cpam_container.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
 #include "predicate.h"
@@ -78,6 +78,18 @@ struct has_num_vertices<C,
     std::void_t<decltype(std::declval<const C&>().num_vertices())>>
     : std::true_type {};
 
+    template <class C, class = void>
+struct has_extract_cover_dense : std::false_type {};
+
+template <class C>
+struct has_extract_cover_dense<
+    C,
+    std::void_t<decltype(
+        std::declval<const C&>().extract_cover_dense(
+            std::declval<uintT>(),
+            std::declval<parlay::sequence<size_t>&>(),
+            std::declval<parlay::sequence<uintV>&>()))>>
+    : std::true_type {};
 }  // namespace detail
 
 template <typename Weight, typename TemporalInfo,
@@ -250,29 +262,70 @@ void for_each_edge_parallel(
     size_t m() const { return edges.size(); }
   };
 
-  ExtractedGraph extract_graph(const std::vector<Predicate>& predicates) const {
-    uintV n = num_vertices();
-    parlay::sequence<size_t> deg(n);
+  ExtractedGraph extract_graph(
+    const std::vector<Predicate>& predicates) const {
 
-    parlay::parallel_for(0, (size_t)n, [&](size_t uu) {
-      deg[uu] = num_neighbors((uintV)uu, predicates);
-    });
+  if constexpr (detail::has_extract_cover_dense<Container>::value) {
+    if (predicates.size() == 1 &&
+        predicates[0].kind() == PredicateKind::kCover) {
 
-    parlay::sequence<size_t> offsets(n + 1);
-    offsets[0] = 0;
-    for (uintV u = 0; u < n; u++) offsets[u + 1] = offsets[u] + deg[u];
+      ExtractedGraph result;
+      result.n = num_vertices();
+      std::cout
+    << "[extract] fast_path=cpam_cover t="
+    << predicates[0].ts()
+    << std::endl;
 
-    parlay::sequence<uintV> out =
-        parlay::sequence<uintV>::uninitialized(offsets[n]);
-
-    parlay::parallel_for(0, (size_t)n, [&](size_t uu) {
-      uintV u = (uintV)uu;
-      size_t w = offsets[u];
-      for_each_edge(u, predicates, [&](const Edge& e) { out[w++] = e.v; });
-    });
-
-    return ExtractedGraph{n, std::move(offsets), std::move(out)};
+      container_.extract_cover_dense(
+          static_cast<uintT>(predicates[0].ts()),
+          result.offsets,
+          result.edges);
+        
+      return result;
+    }
   }
+
+
+  uintV n = num_vertices();
+
+  parlay::sequence<size_t> deg(n);
+
+  parlay::parallel_for(0, static_cast<size_t>(n), [&](size_t uu) {
+    deg[uu] =
+        num_neighbors(static_cast<uintV>(uu), predicates);
+  });
+
+  auto scan_result = parlay::scan(deg);
+  auto& prefix = scan_result.first;
+  const size_t total_edges = scan_result.second;
+
+  parlay::sequence<size_t> offsets =
+      parlay::sequence<size_t>::uninitialized(
+          static_cast<size_t>(n) + 1);
+
+  parlay::parallel_for(0, static_cast<size_t>(n), [&](size_t u) {
+    offsets[u] = prefix[u];
+  });
+
+  offsets[static_cast<size_t>(n)] = total_edges;
+
+  parlay::sequence<uintV> out =
+      parlay::sequence<uintV>::uninitialized(total_edges);
+
+  parlay::parallel_for(0, static_cast<size_t>(n), [&](size_t uu) {
+    const uintV u = static_cast<uintV>(uu);
+    size_t w = offsets[u];
+
+    for_each_edge(u, predicates, [&](const Edge& e) {
+      out[w++] = e.v;
+    });
+  });
+
+  return ExtractedGraph{
+      n,
+      std::move(offsets),
+      std::move(out)};
+}
 
   template <typename PredFn, typename TI = TemporalInfo>
   typename std::enable_if<std::is_same<TI, TimeInterval>::value, ExtractedGraph>::type

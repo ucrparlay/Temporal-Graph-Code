@@ -19,7 +19,7 @@
 #include "utils/atomic.h"
 #include "temporal_graph.h"
 #include "interval_tree.h"
-#include "cpam_container.h"
+#include "blocked_cpam_container.h"
 #include "utils/temporal_bfs_profile.h"
 
 // --------------- Common gflags ---------------

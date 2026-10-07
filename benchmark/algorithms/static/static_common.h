@@ -24,43 +24,38 @@ struct ExtractionResult {
 };
 
 template <class GraphT, class PredT>
-inline ExtractionResult ExtractStaticGraph(const GraphT& G,
-                                           const std::vector<PredT>& preds) {
+inline ExtractionResult ExtractStaticGraph(
+    const GraphT& G,
+    const std::vector<PredT>& preds) {
+
   auto t0 = Clock::now();
 
-  uintV n = G.num_vertices();
-  VertexSet all = AllVertices(n);
-
-  // Get filtered edge lists per vertex
-  auto per_vertex = G.vertex_map(all, [&](uintV u) {
-    return G.get_edges(u, preds);
-  });
-
-  // Compute offsets
-  parlay::sequence<size_t> offsets(n + 1);
-  offsets[0] = 0;
-  for (uintV u = 0; u < n; u++) {
-    offsets[u + 1] = offsets[u] + per_vertex[u].size();
-  }
-
-  // Flatten into edges array
-  parlay::sequence<uintV> edges =
-      parlay::sequence<uintV>::uninitialized(offsets[n]);
-  parlay::parallel_for(0, (size_t)n, [&](size_t uu) {
-    uintV u = (uintV)uu;
-    size_t off = offsets[u];
-    for (size_t i = 0; i < per_vertex[u].size(); i++) {
-      edges[off + i] = per_vertex[u][i].v;
-    }
-  });
+  // Dispatch extraction to the temporal graph/container.
+  //
+  // CPAM:
+  //   TemporalGraph::extract_graph()
+  //     -> CPAMContainer::extract_cover_dense()
+  //     -> SnapshotAt(t) only once
+  //
+  // Other containers:
+  //   TemporalGraph::extract_graph()
+  //     -> original generic extraction path
+  auto extracted = G.extract_graph(preds);
 
   auto t1 = Clock::now();
   double elapsed = SecondsSince(t0, t1);
-  std::cout << "[extract] n=" << n << " m=" << offsets[n]
+
+  std::cout << "[extract] n=" << extracted.n
+            << " m=" << extracted.edges.size()
             << " extract_s=" << elapsed << "\n";
 
   ExtractionResult result{
-      StaticGraph{n, std::move(offsets), std::move(edges)}, elapsed};
+      StaticGraph{
+          extracted.n,
+          std::move(extracted.offsets),
+          std::move(extracted.edges)},
+      elapsed};
+
   return result;
 }
 
