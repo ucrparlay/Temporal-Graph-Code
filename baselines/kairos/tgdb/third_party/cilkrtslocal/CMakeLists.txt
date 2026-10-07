@@ -1,0 +1,26 @@
+CMAKE_MINIMUM_REQUIRED(VERSION 3.12)
+
+include(ExternalProject)
+
+ExternalProject_Add(cilkrts-project
+    GIT_REPOSITORY "git@github.com:jmftrindade/cilkrts.git"
+    GIT_TAG "v0.1.2"
+    PREFIX ${CMAKE_CURRENT_BINARY_DIR}
+    BUILD_IN_SOURCE 1
+    UPDATE_COMMAND ""
+    CONFIGURE_COMMAND cmake -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_INSTALL_PREFIX=${CMAKE_CURRENT_BINARY_DIR}
+    BUILD_COMMAND make -j8
+    INSTALL_COMMAND ""
+)
+
+ExternalProject_Get_Property(cilkrts-project SOURCE_DIR)
+set(CILKRTS_INCLUDE_DIRS ${SOURCE_DIR}/include PARENT_SCOPE)
+
+ExternalProject_Get_Property(cilkrts-project BINARY_DIR)
+set(CILKRTS_LIBS_DIRS ${BINARY_DIR} PARENT_SCOPE)
+set(CILKRTS_LIBS_DIRS ${BINARY_DIR})  # current scope
+
+set(CILKRTS_LIB "${CILKRTS_LIBS_DIRS}/libcilkrts.a" PARENT_SCOPE)
+
+ADD_LIBRARY(cilkrts STATIC IMPORTED)
+SET_PROPERTY(TARGET cilkrts PROPERTY IMPORTED_LOCATION "${CILKRTS_LIB}")
