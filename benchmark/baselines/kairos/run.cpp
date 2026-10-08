@@ -192,34 +192,46 @@ void RunIntervalFilterBenchmark(
         << avg_runtime
         << "\n";
 }
+
 template <class Graph>
-void RunIntervalStaticBFSBenchmark(const Graph& G,int32_t ts_start, int32_t ts_end) {
-    auto preds = MakeIntervalPredicates(ts_start, ts_end);
-    auto [eg, extract_time] = ExtractStaticGraph(G, preds);
-    StaticGraph SG = std::move(eg);
-    EmitQueryInfo(SG);
+void RunIntervalStaticBFSBenchmark(
+    const Graph& G, int32_t ts_start, int32_t ts_end) {
 
-    std::vector<uintV> sources;
-    if (!FLAGS_sources_file.empty()) {
-        sources = LoadSourcesFromFile(FLAGS_sources_file, FLAGS_num_sources);
-    } else {
-        sources = PickSources(G.num_vertices(), FLAGS_num_sources, FLAGS_source_seed);
-    }
-    std::cout << "[static_bfs] num_sources=" << sources.size()
-              << " source_seed=" << FLAGS_source_seed
-              << " top_sources=" << FLAGS_top_sources
-              << " ts_window=[" << ts_start << "," << ts_end << "]"
-              << " warmup=" << FLAGS_warmup_rounds
-              << " rounds=" << FLAGS_rounds
-              << " graph_type=interval\n";
+  auto preds = MakeIntervalPredicates(ts_start, ts_end);
+  auto [eg, extract_time] = ExtractStaticGraph(G, preds);
+  StaticGraph SG = std::move(eg);
+  EmitQueryInfo(SG);
 
-    auto results = RunBfsAcrossSources(
-        "[static_bfs]", sources, [&](uintV src) -> size_t {
-          return StaticBFS(src, SG);
-        });
-    ReportTopKBfs("[static_bfs]", results, FLAGS_top_sources);
-    std::cout << "[static_bfs] extract_s=" << extract_time
-              << "\n";
+  std::vector<uintV> sources;
+  if (!FLAGS_sources_file.empty()) {
+    sources = LoadSourcesFromFile(
+        FLAGS_sources_file, FLAGS_num_sources);
+  } else {
+    sources = PickSources(
+        G.num_vertices(), FLAGS_num_sources, FLAGS_source_seed);
+  }
+
+  std::cout << "[static_bfs] num_sources=" << sources.size()
+            << " source_seed=" << FLAGS_source_seed
+            << " top_sources=" << FLAGS_top_sources
+            << " ts_window=[" << ts_start << "," << ts_end << "]"
+            << " warmup=" << FLAGS_warmup_rounds
+            << " rounds=" << FLAGS_rounds
+            << " impl=ligra"
+            << " graph_type=interval\n";
+
+  StaticBFSLigraEngine engine(SG);
+
+  auto results = RunBfsAcrossSources(
+      "[static_bfs]", sources,
+      [&](uintV src) -> size_t {
+        return engine.bfs(src);
+      });
+
+  ReportTopKBfs("[static_bfs]", results, FLAGS_top_sources);
+
+  std::cout << "[static_bfs] extract_s=" << extract_time
+            << " impl=ligra\n";
 }
 template <class Graph>
 void RunIntervalTemporalBFSBenchmark(const Graph& G,
@@ -330,6 +342,9 @@ int main(int argc, char** argv) {
                 << " m=" << G.num_edges()
                 << " load_s=" << SecondsSince(t0, t1) << "\n";
         run_benchmarks<IvGraphCPAM>(G);
+        std::cout.flush();
+        std::cerr.flush();
+        std::exit(0);
     } else {
         std::cerr << "Error: unknown --interval_container="
                   << FLAGS_interval_container << "\n";

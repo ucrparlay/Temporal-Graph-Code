@@ -6,6 +6,7 @@
 #include "temporal_vertex_subset.h"
 #include "algorithms/bench_common.h"
 #include "algorithms/static/static_common.h"
+#include "hashbag.h"
 
 struct CCResult {
   parlay::sequence<uintV> component_ids;
@@ -373,5 +374,161 @@ inline CCResult StaticCC_LabelProp(const StaticGraph& SG) {
   return {std::move(ids), num_components, largest, iter};
 }
 
-// Default static CC entry point (PASGAL-style Afforest).
-inline CCResult StaticCC(const StaticGraph& SG) { return StaticCC_Afforest(SG); }
+
+
+inline CCResult StaticCC_Ligra(const StaticGraph& SG) {
+  const uintV n = SG.num_vertices();
+
+  if (n == 0) {
+    return {{}, 0, 0, 0};
+  }
+
+  // A/B testing:
+  // false = original implementation
+  // true  = CSR high-degree parallel optimization
+  constexpr bool kEnableHighDegreeParallel = true;
+
+  // Only split very large CSR adjacency lists.
+  constexpr size_t kHighDegreeThreshold = 65536;
+  constexpr size_t kEdgeGrain = 4096;
+
+  // Same label initialization.
+  auto comp = parlay::tabulate<uintV>(
+      n, [](size_t i) {
+        return static_cast<uintV>(i);
+      });
+
+  // Same initial frontier.
+  auto frontier = parlay::tabulate<uintV>(
+      n, [](size_t i) {
+        return static_cast<uintV>(i);
+      });
+
+  // Keep the original hashbag implementation.
+  hashbag<uintV> next_bag(
+      std::max<size_t>(static_cast<size_t>(n), 1));
+
+  auto packed_frontier =
+      parlay::sequence<uintV>::uninitialized(n);
+
+  auto marked =
+      std::make_unique<std::atomic<uint8_t>[]>(n);
+
+  parlay::parallel_for(0, n, [&](size_t i) {
+    marked[i].store(0, std::memory_order_relaxed);
+  });
+
+  int iterations = 0;
+
+  while (!frontier.empty()) {
+    ++iterations;
+
+    next_bag.clear();
+
+    // Same frontier mark reset.
+    parlay::parallel_for(
+        0, frontier.size(),
+        [&](size_t i) {
+          marked[frontier[i]].store(
+              0, std::memory_order_relaxed);
+        });
+
+    // Sparse push, preserving the original
+    // asynchronous atomic-min semantics.
+    parlay::parallel_for(
+        0, frontier.size(),
+        [&](size_t i) {
+          const uintV u = frontier[i];
+
+          const uintV src_label =
+              __atomic_load_n(
+                  &comp[u], __ATOMIC_RELAXED);
+
+          const size_t degree = SG.degree(u);
+          if (degree == 0) return;
+
+          const uintV* nbrs = SG.neighbors(u);
+
+          // The original per-edge update logic.
+          auto process_edge = [&](size_t j) {
+            const uintV v = nbrs[j];
+
+            uintV old_label =
+                __atomic_load_n(
+                    &comp[v], __ATOMIC_RELAXED);
+
+            while (src_label < old_label) {
+              if (__atomic_compare_exchange_n(
+                      &comp[v],
+                      &old_label,
+                      src_label,
+                      false,
+                      __ATOMIC_RELAXED,
+                      __ATOMIC_RELAXED)) {
+
+                if (marked[v].exchange(
+                        1,
+                        std::memory_order_relaxed) == 0) {
+                  next_bag.insert(v);
+                }
+
+                break;
+              }
+            }
+          };
+
+          // CSR-specific optimization:
+          //
+          // Normal degree:
+          //   Sequential scan of contiguous neighbors.
+          //
+          // Extremely high degree:
+          //   Split the same contiguous neighbor array
+          //   into parallel chunks.
+          //
+          // Frontier and update semantics are unchanged.
+          if constexpr (kEnableHighDegreeParallel) {
+            if (degree >= kHighDegreeThreshold) {
+              parlay::parallel_for(
+                  0,
+                  degree,
+                  process_edge,
+                  kEdgeGrain);
+            } else {
+              for (size_t j = 0; j < degree; ++j) {
+                process_edge(j);
+              }
+            }
+          } else {
+            for (size_t j = 0; j < degree; ++j) {
+              process_edge(j);
+            }
+          }
+        });
+
+    // Same next-frontier generation.
+    const size_t next_size =
+        next_bag.pack_into(
+            parlay::make_slice(packed_frontier));
+
+    frontier = parlay::tabulate<uintV>(
+        next_size,
+        [&](size_t i) {
+          return packed_frontier[i];
+        });
+  }
+
+  auto [num_components, largest] =
+      CountComponents(comp);
+
+  return {
+      std::move(comp),
+      num_components,
+      largest,
+      iterations
+  };
+}
+
+inline CCResult StaticCC(const StaticGraph& SG) {
+  return StaticCC_Ligra(SG);
+}

@@ -38,8 +38,8 @@ run_dataset() {
         --ts_end_seq="$queries" \
         --sources_file="$sources_file" \
         --num_sources=10 \
-        --rounds=1 \
-        --warmup_rounds=0 \
+        --rounds=3 \
+        --warmup_rounds=1 \
         --bidirectional=true \
         --interval_container=interval_tree \
         > "$log_file" 2>&1

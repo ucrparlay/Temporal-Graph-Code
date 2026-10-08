@@ -1,13 +1,14 @@
 #pragma once
 #include "algorithms/algo/cc.h"
 
-DEFINE_string(static_cc_impl, "afforest",
+DEFINE_string(static_cc_impl, "ligra",
               "static CC implementation: 'afforest' = sampling union-find "
               "(PASGAL/GAP-style); 'labelprop' = original min-label "
               "propagation. Component counts are identical.");
 
 // Pick the static CC variant.
 inline CCResult RunStaticCCImpl(const StaticGraph& SG) {
+  return StaticCC(SG);
   if (FLAGS_static_cc_impl == "labelprop") return StaticCC_LabelProp(SG);
   return StaticCC_Afforest(SG);
 }
