@@ -1,0 +1,13 @@
+wheel
+dask
+ipykernel
+jupyter
+matplotlib
+mpltex
+networkx
+numerize
+numpy
+pandas
+seaborn
+scipy
+scikit-learn

@@ -16,6 +16,12 @@ INTERVAL_BIN_FILE="$DATASET_PATH/interval.bin"
 QUERY_FILE="$DATASET_PATH/timestamp_query.txt"
 SOURCES_FILE="$DATASET_PATH/sources.txt"
 INTERVAL_QUERY_FILE="$DATASET_PATH/interval_query.txt"
+KAIROS_TOOLS_DIR="$(realpath "$SCRIPT_DIR/../../baselines/kairos/kairos-tools")"
+KAIROS_CONVERTER_SRC="$KAIROS_TOOLS_DIR/wghTemporalSNAPtoAdj.cpp"
+KAIROS_CONVERTER="$KAIROS_TOOLS_DIR/wghTemporalSNAPtoAdj"
+KAIROS_SNAP_FILE="$DATASET_PATH/interval.txt.snap"
+KAIROS_LIGRA_FILE="$KAIROS_SNAP_FILE.ligra"
+KAIROS_SYMMETRIC_FILE="$KAIROS_SNAP_FILE.ligra.symmetric"
 
 mkdir -p "$DATASET_PATH"
 
@@ -118,6 +124,44 @@ else
         "$INTERVAL_TXT_FILE" \
         -n 20 \
         -o "$INTERVAL_QUERY_FILE"
+fi
+
+# Generate Kairos Ligra files
+# Compile converter if missing or outdated
+if [ ! -x "$KAIROS_CONVERTER" ] || [ "$KAIROS_CONVERTER_SRC" -nt "$KAIROS_CONVERTER" ]; then
+    echo "[Build] Compiling Kairos converter..."
+    g++ -O3 -std=c++17 \
+        "$KAIROS_CONVERTER_SRC" \
+        -o "$KAIROS_CONVERTER"
+fi
+
+# Convert interval.txt (u v start end) into SNAP (u v weight start end)
+if [ -f "$KAIROS_SNAP_FILE" ]; then
+    echo "[Skip] $KAIROS_SNAP_FILE already exists."
+else
+    echo "[Kairos] Generating weighted interval SNAP..."
+    awk 'NF == 4 {print $1, $2, 1, $3, $4}' \
+        "$INTERVAL_TXT_FILE" > "$KAIROS_SNAP_FILE"
+fi
+
+# Asymmetric Ligra format
+if [ -f "$KAIROS_LIGRA_FILE" ]; then
+    echo "[Skip] $KAIROS_LIGRA_FILE already exists."
+else
+    echo "[Kairos] Generating asymmetric Ligra graph..."
+    "$KAIROS_CONVERTER" \
+        "$KAIROS_SNAP_FILE" \
+        "$KAIROS_LIGRA_FILE"
+fi
+
+# Symmetric Ligra format
+if [ -f "$KAIROS_SYMMETRIC_FILE" ]; then
+    echo "[Skip] $KAIROS_SYMMETRIC_FILE already exists."
+else
+    echo "[Kairos] Generating symmetric Ligra graph..."
+    "$KAIROS_CONVERTER" -s \
+        "$KAIROS_SNAP_FILE" \
+        "$KAIROS_SYMMETRIC_FILE"
 fi
 
 echo "[Done] BTC-Stream dataset is ready."

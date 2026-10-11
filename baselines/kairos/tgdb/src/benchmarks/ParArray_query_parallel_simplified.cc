@@ -60,8 +60,8 @@ std::vector<TEdgeSlice> Query(TEdgeSlice* v, long n, Timestamp max_heap,
   }
 
   // Build prefix sums.
-  long int num_results = pbbs::sequence::plusReduce(offsets, num_partitions);
-  pbbs::sequence::plusScan(offsets, offsets, num_partitions);
+  long int num_results = ::sequence::plusReduce(offsets, num_partitions);
+  ::sequence::plusScan(offsets, offsets, num_partitions);
   std::vector<TEdgeSlice> results(
       num_results);  // FIXME: expensive init (use newA instead?)
 

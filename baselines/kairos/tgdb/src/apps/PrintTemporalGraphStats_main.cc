@@ -42,7 +42,7 @@ int parallel_main(int argc, char* argv[]) {
     out_degrees[i] = d;
   });
   uintT max_outdeg =
-      pbbs::sequence::reduce(out_degrees.s, m, utils::maxF<uintT>());
+      ::sequence::reduce(out_degrees.s, m, utils::maxF<uintT>());
   sampleSort(out_degrees.s, m, intGT());
   auto median_outdeg = out_degrees[m / 2];
   long outdeg_sum = pbbs::scan_add(out_degrees, out_degrees);
@@ -56,7 +56,7 @@ int parallel_main(int argc, char* argv[]) {
     in_degrees[i] = d;
   });
   uintT max_indeg =
-      pbbs::sequence::reduce(in_degrees.s, m, utils::maxF<uintT>());
+      ::sequence::reduce(in_degrees.s, m, utils::maxF<uintT>());
   sampleSort(in_degrees.s, m, intGT());
   auto median_indeg = in_degrees[m / 2];
   long indeg_sum = pbbs::scan_add(in_degrees, in_degrees);

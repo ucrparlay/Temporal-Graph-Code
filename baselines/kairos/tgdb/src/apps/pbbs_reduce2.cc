@@ -6,8 +6,8 @@
 int main() {
   std::vector<int> v{1, 2, 3, 4, 5, 6, 7, 8};
 
-  int min_val = pbbs::sequence::reduce(v.data(), v.size(), utils::minF<int>());
-  int max_val = pbbs::sequence::reduce(v.data(), v.size(), utils::maxF<int>());
+  int min_val = ::sequence::reduce(v.data(), v.size(), utils::minF<int>());
+  int max_val = ::sequence::reduce(v.data(), v.size(), utils::maxF<int>());
 
   std::cout << "min = " << min_val << ", max = " << max_val << std::endl;
 
@@ -32,11 +32,11 @@ int main() {
   };
 
   std::pair<int, int> min_p =
-      pbbs::sequence::reduce(p.data(), p.size(), minST());
+      ::sequence::reduce(p.data(), p.size(), minST());
   std::cout << std::get<0>(min_p) << std::endl;
 
   std::pair<int, int> max_d =
-      pbbs::sequence::reduce(p.data(), p.size(), maxDur());
+      ::sequence::reduce(p.data(), p.size(), maxDur());
   std::cout << std::get<1>(max_d) - std::get<0>(max_d) << std::endl;
 
   return 0;

@@ -3,8 +3,17 @@
 set -euo pipefail
 
 main() {
-    export CC="/home/phwang/miniforge3/opencilk/bin/clang"
-    export CXX="/home/phwang/miniforge3/opencilk/bin/clang++"
+    #!/bin/bash
+    export CC=/opt/opencilk-3/bin/clang
+    export CXX=/opt/opencilk-3/bin/clang++
+    export PATH=/opt/opencilk-3/bin:$PATH
+    export CXXFLAGS="-I$HOME/local/include ${CXXFLAGS:-}"
+    export CMAKE_PREFIX_PATH="$CONDA_PREFIX"
+    export CMAKE_LIBRARY_PATH="$CONDA_PREFIX/lib"
+    export CMAKE_INCLUDE_PATH="$CONDA_PREFIX/include"
+    # Dependencies for Autoconf-based projects (memkind)
+    export CPPFLAGS="-I$HOME/miniconda3/include ${CPPFLAGS:-}"
+    export LDFLAGS="-L$HOME/miniconda3/lib ${LDFLAGS:-}"
     export MAKEFLAGS="-j$(nproc)"
 
     # Conda dependencies: omp.h, libomp.so, Boost, jemalloc, etc.

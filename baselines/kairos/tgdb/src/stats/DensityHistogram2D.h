@@ -75,8 +75,8 @@ class DensityHistogram2D {
   // histogram.
   histogram<std::tuple<axis::regular<>, axis::regular<>>,
             storage_adaptor<
-                std::vector<accumulators::thread_safe<size_t>,
-                            std::allocator<accumulators::thread_safe<size_t>>>>>
+                std::vector<accumulators::count<size_t, true>,
+                            std::allocator<accumulators::count<size_t, true>>>>>
       hist2d_;
 
  public:
@@ -92,7 +92,7 @@ class DensityHistogram2D {
         x_axis_(n_bins, x_start, x_end),
         y_axis_(n_bins, y_start, y_end) {
     hist2d_ = make_histogram_with(
-        dense_storage<accumulators::thread_safe<size_t>>(), x_axis_, y_axis_);
+        dense_storage<accumulators::count<size_t, true>>(), x_axis_, y_axis_);
   }
 
   // Thread-safe.
@@ -223,7 +223,7 @@ class DensityHistogram2D {
         const auto b1 = x.bin(1);   // current bin interval along second axis
         os2 << boost::format("%i %i [%2i, %i) [%2i, %i): %i\n") % i % j %
                    b0.lower() % b0.upper() % b1.lower() % b1.upper() % v;
-        sum += v;
+        sum += v.value();
       }
     }
     std::cout << os2.str() << std::flush;
@@ -281,7 +281,7 @@ class DensityHistogram2D {
     */
     for (int i = i_start; i < i_end; i++) {
       for (int j = j_start; j < j_end; j++) {
-        sum += hist2d_.at(i, j);
+        sum += hist2d_.at(i, j).value();
       }
     }
 

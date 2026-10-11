@@ -63,6 +63,7 @@ SET(CMAKE_CXX_FLAGS_COMMON
     -Wno-source-uses-cilk-plus \
     -Wno-unused-function \
     -Wno-unused-parameter \
+    -I/home/pinhuanw/miniconda3/include \
     -Wno-unused-variable")
     # -DEDGELONG  # use this if you can have more than 2B edges
     # -DLONG      # use this if you can have more than 2B vertices
@@ -141,7 +142,16 @@ ADD_SUBDIRECTORY(third_party/stxxl)
 INCLUDE_DIRECTORIES(${CMAKE_CURRENT_BINARY_DIR})
 INCLUDE_DIRECTORIES(.)
 #INCLUDE_DIRECTORIES(${BDWGC_INCLUDE_DIRS})  # unused
-INCLUDE_DIRECTORIES(${CILKRTS_INCLUDE_DIRS})
+INCLUDE_DIRECTORIES(
+    ${CMAKE_CURRENT_SOURCE_DIR}/compat
+    ${CILKRTS_INCLUDE_DIRS}
+)
+include_directories(BEFORE SYSTEM
+    "$ENV{HOME}/local/include"
+)
+include_directories(BEFORE
+    "$ENV{HOME}/miniconda3/include"
+)
 INCLUDE_DIRECTORIES(${GBENCH_INCLUDE_DIRS})
 INCLUDE_DIRECTORIES(${GLOG_INCLUDE_DIRS})
 INCLUDE_DIRECTORIES(${GTEST_INCLUDE_DIRS})

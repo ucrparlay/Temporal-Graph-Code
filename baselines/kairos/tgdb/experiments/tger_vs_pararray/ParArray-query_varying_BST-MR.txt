@@ -1,0 +1,360 @@
+printing throwaway run results: 100
+n=10000
+window_size=1
+#results=100
+query_time_secs : PBBS-time: 0.00558
+
+printing throwaway run results: 200
+n=10000
+window_size=2
+#results=200
+query_time_secs : PBBS-time: 0.00552
+
+printing throwaway run results: 300
+n=10000
+window_size=3
+#results=300
+query_time_secs : PBBS-time: 0.00509
+
+printing throwaway run results: 400
+n=10000
+window_size=4
+#results=400
+query_time_secs : PBBS-time: 0.00364
+
+printing throwaway run results: 500
+n=10000
+window_size=5
+#results=500
+query_time_secs : PBBS-time: 0.00377
+
+printing throwaway run results: 600
+n=10000
+window_size=6
+#results=600
+query_time_secs : PBBS-time: 0.00324
+
+printing throwaway run results: 700
+n=10000
+window_size=7
+#results=700
+query_time_secs : PBBS-time: 0.00301
+
+printing throwaway run results: 800
+n=10000
+window_size=8
+#results=800
+query_time_secs : PBBS-time: 0.00304
+
+printing throwaway run results: 900
+n=10000
+window_size=9
+#results=900
+query_time_secs : PBBS-time: 0.00295
+
+printing throwaway run results: 1000
+n=10000
+window_size=10
+#results=1000
+query_time_secs : PBBS-time: 0.0026
+
+printing throwaway run results: 1000
+n=100000
+window_size=1
+#results=1000
+query_time_secs : PBBS-time: 0.00367
+
+printing throwaway run results: 2000
+n=100000
+window_size=2
+#results=2000
+query_time_secs : PBBS-time: 0.0042
+
+printing throwaway run results: 3000
+n=100000
+window_size=3
+#results=3000
+query_time_secs : PBBS-time: 0.00487
+
+printing throwaway run results: 4000
+n=100000
+window_size=4
+#results=4000
+query_time_secs : PBBS-time: 0.00489
+
+printing throwaway run results: 5000
+n=100000
+window_size=5
+#results=5000
+query_time_secs : PBBS-time: 0.00545
+
+printing throwaway run results: 6000
+n=100000
+window_size=6
+#results=6000
+query_time_secs : PBBS-time: 0.00612
+
+printing throwaway run results: 7000
+n=100000
+window_size=7
+#results=7000
+query_time_secs : PBBS-time: 0.00639
+
+printing throwaway run results: 8000
+n=100000
+window_size=8
+#results=8000
+query_time_secs : PBBS-time: 0.00692
+
+printing throwaway run results: 9000
+n=100000
+window_size=9
+#results=9000
+query_time_secs : PBBS-time: 0.00727
+
+printing throwaway run results: 10000
+n=100000
+window_size=10
+#results=10000
+query_time_secs : PBBS-time: 0.00798
+
+printing throwaway run results: 10000
+n=1000000
+window_size=1
+#results=10000
+query_time_secs : PBBS-time: 0.0136
+
+printing throwaway run results: 20000
+n=1000000
+window_size=2
+#results=20000
+query_time_secs : PBBS-time: 0.0185
+
+printing throwaway run results: 30000
+n=1000000
+window_size=3
+#results=30000
+query_time_secs : PBBS-time: 0.023
+
+printing throwaway run results: 40000
+n=1000000
+window_size=4
+#results=40000
+query_time_secs : PBBS-time: 0.0284
+
+printing throwaway run results: 50000
+n=1000000
+window_size=5
+#results=50000
+query_time_secs : PBBS-time: 0.0325
+
+printing throwaway run results: 60000
+n=1000000
+window_size=6
+#results=60000
+query_time_secs : PBBS-time: 0.0377
+
+printing throwaway run results: 70000
+n=1000000
+window_size=7
+#results=70000
+query_time_secs : PBBS-time: 0.0407
+
+printing throwaway run results: 80000
+n=1000000
+window_size=8
+#results=80000
+query_time_secs : PBBS-time: 0.0459
+
+printing throwaway run results: 90000
+n=1000000
+window_size=9
+#results=90000
+query_time_secs : PBBS-time: 0.0523
+
+printing throwaway run results: 100000
+n=1000000
+window_size=10
+#results=100000
+query_time_secs : PBBS-time: 0.0584
+
+printing throwaway run results: 100000
+n=10000000
+window_size=1
+#results=100000
+query_time_secs : PBBS-time: 0.221
+
+printing throwaway run results: 200000
+n=10000000
+window_size=2
+#results=200000
+query_time_secs : PBBS-time: 0.278
+
+printing throwaway run results: 300000
+n=10000000
+window_size=3
+#results=300000
+query_time_secs : PBBS-time: 0.327
+
+printing throwaway run results: 400000
+n=10000000
+window_size=4
+#results=400000
+query_time_secs : PBBS-time: 0.373
+
+printing throwaway run results: 500000
+n=10000000
+window_size=5
+#results=500000
+query_time_secs : PBBS-time: 0.912
+
+printing throwaway run results: 600000
+n=10000000
+window_size=6
+#results=600000
+query_time_secs : PBBS-time: 1.04
+
+printing throwaway run results: 700000
+n=10000000
+window_size=7
+#results=700000
+query_time_secs : PBBS-time: 1.17
+
+printing throwaway run results: 800000
+n=10000000
+window_size=8
+#results=800000
+query_time_secs : PBBS-time: 1.31
+
+printing throwaway run results: 900000
+n=10000000
+window_size=9
+#results=900000
+query_time_secs : PBBS-time: 1.45
+
+printing throwaway run results: 1000000
+n=10000000
+window_size=10
+#results=1000000
+query_time_secs : PBBS-time: 1.59
+
+printing throwaway run results: 1000000
+n=100000000
+window_size=1
+#results=1000000
+query_time_secs : PBBS-time: 2.86
+
+printing throwaway run results: 2000000
+n=100000000
+window_size=2
+#results=2000000
+query_time_secs : PBBS-time: 4.07
+
+printing throwaway run results: 3000000
+n=100000000
+window_size=3
+#results=3000000
+query_time_secs : PBBS-time: 5.24
+
+printing throwaway run results: 4000000
+n=100000000
+window_size=4
+#results=4000000
+query_time_secs : PBBS-time: 6.42
+
+printing throwaway run results: 5000000
+n=100000000
+window_size=5
+#results=5000000
+query_time_secs : PBBS-time: 7.61
+
+printing throwaway run results: 6000000
+n=100000000
+window_size=6
+#results=6000000
+query_time_secs : PBBS-time: 8.88
+
+printing throwaway run results: 7000000
+n=100000000
+window_size=7
+#results=7000000
+query_time_secs : PBBS-time: 10.1
+
+printing throwaway run results: 8000000
+n=100000000
+window_size=8
+#results=8000000
+query_time_secs : PBBS-time: 11.4
+
+printing throwaway run results: 9000000
+n=100000000
+window_size=9
+#results=9000000
+query_time_secs : PBBS-time: 12.6
+
+printing throwaway run results: 10000000
+n=100000000
+window_size=10
+#results=10000000
+query_time_secs : PBBS-time: 13.8
+
+printing throwaway run results: 10000000
+n=1000000000
+window_size=1
+#results=10000000
+query_time_secs : PBBS-time: 27.8
+
+printing throwaway run results: 20000000
+n=1000000000
+window_size=2
+#results=20000000
+query_time_secs : PBBS-time: 39.6
+
+printing throwaway run results: 30000000
+n=1000000000
+window_size=3
+#results=30000000
+query_time_secs : PBBS-time: 51.4
+
+printing throwaway run results: 40000000
+n=1000000000
+window_size=4
+#results=40000000
+query_time_secs : PBBS-time: 62.8
+
+printing throwaway run results: 50000000
+n=1000000000
+window_size=5
+#results=50000000
+query_time_secs : PBBS-time: 74.6
+
+printing throwaway run results: 60000000
+n=1000000000
+window_size=6
+#results=60000000
+query_time_secs : PBBS-time: 85.8
+
+printing throwaway run results: 70000000
+n=1000000000
+window_size=7
+#results=70000000
+query_time_secs : PBBS-time: 97.5
+
+printing throwaway run results: 80000000
+n=1000000000
+window_size=8
+#results=80000000
+query_time_secs : PBBS-time: 110
+
+printing throwaway run results: 90000000
+n=1000000000
+window_size=9
+#results=90000000
+query_time_secs : PBBS-time: 122
+
+printing throwaway run results: 100000000
+n=1000000000
+window_size=10
+#results=100000000
+query_time_secs : PBBS-time: 134
+

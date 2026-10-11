@@ -211,18 +211,18 @@ class TemporalGraphV2 {
 
         // TODO: reduce copy pasta
         // Histogram boundaries for X axis: [min start time, max start time]
-        auto min_st_int = pbbs::sequence::reduce(out, d, minST());
+        auto min_st_int = ::sequence::reduce(out, d, minST());
         Timestamp min_st = std::get<TEDGESLICE_START_TIME>(min_st_int);
-        auto max_st_int = pbbs::sequence::reduce(out, d, maxST());
+        auto max_st_int = ::sequence::reduce(out, d, maxST());
         Timestamp max_st =
             std::get<TEDGESLICE_START_TIME>(max_st_int) + 1;  // open-ended
 
         // TODO: should I go back to using start time here instead?
         // Histogram boundaries for Y axis: [min duration, max duration).
-        auto min_dur_int = pbbs::sequence::reduce(out, d, minDur());
+        auto min_dur_int = ::sequence::reduce(out, d, minDur());
         auto min_dur = std::get<TEDGESLICE_END_TIME>(min_dur_int) -
                        std::get<TEDGESLICE_START_TIME>(min_dur_int);
-        auto max_dur_int = pbbs::sequence::reduce(out, d, maxDur());
+        auto max_dur_int = ::sequence::reduce(out, d, maxDur());
         auto max_dur = (std::get<TEDGESLICE_END_TIME>(max_dur_int) -
                         std::get<TEDGESLICE_START_TIME>(max_dur_int)) +
                        1;  // open-ended
@@ -264,18 +264,18 @@ class TemporalGraphV2 {
 
         // TODO: reduce copy pasta
         // Histogram boundaries for X axis: [min start time, max start time]
-        auto min_st_int = pbbs::sequence::reduce(in, d, minST());
+        auto min_st_int = ::sequence::reduce(in, d, minST());
         Timestamp min_st = std::get<TEDGESLICE_START_TIME>(min_st_int);
-        auto max_st_int = pbbs::sequence::reduce(in, d, maxST());
+        auto max_st_int = ::sequence::reduce(in, d, maxST());
         Timestamp max_st =
             std::get<TEDGESLICE_START_TIME>(max_st_int) + 1;  // open-ended
 
         // TODO: should I go back to using start time here instead?
         // Histogram boundaries for Y axis: [min duration, max duration).
-        auto min_dur_int = pbbs::sequence::reduce(in, d, minDur());
+        auto min_dur_int = ::sequence::reduce(in, d, minDur());
         auto min_dur = std::get<TEDGESLICE_END_TIME>(min_dur_int) -
                        std::get<TEDGESLICE_START_TIME>(min_dur_int);
-        auto max_dur_int = pbbs::sequence::reduce(in, d, maxDur());
+        auto max_dur_int = ::sequence::reduce(in, d, maxDur());
         auto max_dur = (std::get<TEDGESLICE_END_TIME>(max_dur_int) -
                         std::get<TEDGESLICE_START_TIME>(max_dur_int)) +
                        1;  // open-ended
@@ -413,20 +413,20 @@ class TemporalGraphV2 {
   // Print metrics on destruction.
   ~TemporalGraphV2() {
     size_t n_workers = __cilkrts_get_nworkers();
-    uintT n_indexed = pbbs::sequence::plusReduce(n_indexed_, n_workers);
+    uintT n_indexed = ::sequence::plusReduce(n_indexed_, n_workers);
     uintT n_idx_accessed =
-        pbbs::sequence::plusReduce(n_idx_accessed_, n_workers);
-    uintT n_all_access = pbbs::sequence::plusReduce(n_all_access_, n_workers);
+        ::sequence::plusReduce(n_idx_accessed_, n_workers);
+    uintT n_all_access = ::sequence::plusReduce(n_all_access_, n_workers);
     uintT n_idx_eligible =
-        pbbs::sequence::plusReduce(n_idx_eligible_, n_workers);
+        ::sequence::plusReduce(n_idx_eligible_, n_workers);
     uintT n_card_false_neg =
-        pbbs::sequence::plusReduce(n_card_false_neg_, n_workers);
+        ::sequence::plusReduce(n_card_false_neg_, n_workers);
     uintT n_card_false_pos =
-        pbbs::sequence::plusReduce(n_card_false_pos_, n_workers);
+        ::sequence::plusReduce(n_card_false_pos_, n_workers);
     uintT n_card_true_neg =
-        pbbs::sequence::plusReduce(n_card_true_neg_, n_workers);
+        ::sequence::plusReduce(n_card_true_neg_, n_workers);
     uintT n_card_true_pos =
-        pbbs::sequence::plusReduce(n_card_true_pos_, n_workers);
+        ::sequence::plusReduce(n_card_true_pos_, n_workers);
 
     std::cerr << "n_indexed=" << n_indexed << std::endl;
     std::cerr << "n_idx_accessed=" << n_idx_accessed << std::endl;

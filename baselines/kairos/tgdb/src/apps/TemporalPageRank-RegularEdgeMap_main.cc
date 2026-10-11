@@ -141,7 +141,7 @@ void Compute(graph<vertex>& GA, long maxIters /* 100 is a good default */,
         p_curr[i] = fabs(p_curr[i] - p_next[i]);
       }
     }
-    double L1_norm = pbbs::sequence::plusReduce(p_curr, n);
+    double L1_norm = ::sequence::plusReduce(p_curr, n);
     if (L1_norm < epsilon) break;
     // reset p_curr
     vertexMap(Frontier, PR_Vertex_Reset(p_curr));

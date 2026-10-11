@@ -3,8 +3,8 @@ CMAKE_MINIMUM_REQUIRED(VERSION 3.12)
 include(ExternalProject)
 
 ExternalProject_Add(ligra
-    GIT_REPOSITORY "git@github.com:jmftrindade/ligra.git"
-    GIT_TAG "master"
+    GIT_REPOSITORY "https://github.com/jshun/ligra.git"
+    GIT_TAG "temporal"
     BUILD_IN_SOURCE 1
     UPDATE_COMMAND ""
     CONFIGURE_COMMAND ""

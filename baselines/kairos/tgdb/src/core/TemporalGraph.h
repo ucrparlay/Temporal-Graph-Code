@@ -230,15 +230,15 @@ class TemporalGraph {
 
         // TODO: reduce copy pasta
         // Histogram boundaries for X axis: [min start time, max start time]
-        auto min_st_int = pbbs::sequence::reduce(out, d, minST());
+        auto min_st_int = ::sequence::reduce(out, d, minST());
         IntType min_st = min_st_int.X();
-        auto max_st_int = pbbs::sequence::reduce(out, d, maxST());
+        auto max_st_int = ::sequence::reduce(out, d, maxST());
         IntType max_st = max_st_int.X() + 1;  // open-ended
 
         // Histogram boundaries for Y axis: [min duration, max duration).
-        auto min_dur_int = pbbs::sequence::reduce(out, d, minDur());
+        auto min_dur_int = ::sequence::reduce(out, d, minDur());
         auto min_dur = min_dur_int.Y() - min_dur_int.X();
-        auto max_dur_int = pbbs::sequence::reduce(out, d, maxDur());
+        auto max_dur_int = ::sequence::reduce(out, d, maxDur());
         auto max_dur = (max_dur_int.Y() - max_dur_int.X()) + 1;  // open-ended
         auto n_bins = NumberOfBins(d);
 
@@ -279,15 +279,15 @@ class TemporalGraph {
 
         // TODO: reduce copy pasta
         // Histogram boundaries for X axis: [min start time, max start time]
-        auto min_st_int = pbbs::sequence::reduce(in, d, minST());
+        auto min_st_int = ::sequence::reduce(in, d, minST());
         IntType min_st = min_st_int.X();
-        auto max_st_int = pbbs::sequence::reduce(in, d, maxST());
+        auto max_st_int = ::sequence::reduce(in, d, maxST());
         IntType max_st = max_st_int.X() + 1;  // open-ended
 
         // Histogram boundaries for Y axis: [min duration, max duration).
-        auto min_dur_int = pbbs::sequence::reduce(in, d, minDur());
+        auto min_dur_int = ::sequence::reduce(in, d, minDur());
         auto min_dur = min_dur_int.Y() - min_dur_int.X();
-        auto max_dur_int = pbbs::sequence::reduce(in, d, maxDur());
+        auto max_dur_int = ::sequence::reduce(in, d, maxDur());
         auto max_dur = (max_dur_int.Y() - max_dur_int.X()) + 1;  // open-ended
         auto n_bins = NumberOfBins(d);
 
@@ -388,20 +388,20 @@ class TemporalGraph {
   // Print metrics on destruction.
   ~TemporalGraph() {
     size_t n_workers = __cilkrts_get_nworkers();
-    size_t n_indexed = pbbs::sequence::plusReduce(n_indexed_, n_workers);
+    size_t n_indexed = ::sequence::plusReduce(n_indexed_, n_workers);
     size_t n_idx_accessed =
-        pbbs::sequence::plusReduce(n_idx_accessed_, n_workers);
-    size_t n_all_access = pbbs::sequence::plusReduce(n_all_access_, n_workers);
+        ::sequence::plusReduce(n_idx_accessed_, n_workers);
+    size_t n_all_access = ::sequence::plusReduce(n_all_access_, n_workers);
     size_t n_idx_eligible =
-        pbbs::sequence::plusReduce(n_idx_eligible_, n_workers);
+        ::sequence::plusReduce(n_idx_eligible_, n_workers);
     size_t n_card_false_neg =
-        pbbs::sequence::plusReduce(n_card_false_neg_, n_workers);
+        ::sequence::plusReduce(n_card_false_neg_, n_workers);
     size_t n_card_false_pos =
-        pbbs::sequence::plusReduce(n_card_false_pos_, n_workers);
+        ::sequence::plusReduce(n_card_false_pos_, n_workers);
     size_t n_card_true_neg =
-        pbbs::sequence::plusReduce(n_card_true_neg_, n_workers);
+        ::sequence::plusReduce(n_card_true_neg_, n_workers);
     size_t n_card_true_pos =
-        pbbs::sequence::plusReduce(n_card_true_pos_, n_workers);
+        ::sequence::plusReduce(n_card_true_pos_, n_workers);
 
     std::cerr << "n_indexed=" << n_indexed << std::endl;
     std::cerr << "n_idx_accessed=" << n_idx_accessed << std::endl;

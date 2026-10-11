@@ -1,0 +1,32 @@
+# ran this with 96 cores Intel SDP box
+
+mid point: [824, 5092]
+10000 elements:
+find median using nth_element : PBBS-time: 0.000216
+find median using __gnu_parallel : PBBS-time: 0.00515
+
+mid point: [17432, 50121]
+100000 elements:
+find median using nth_element : PBBS-time: 0.000873
+find median using __gnu_parallel : PBBS-time: 0.00108
+
+mid point: [735282, 500281]
+1000000 elements:
+find median using nth_element : PBBS-time: 0.0106
+find median using __gnu_parallel : PBBS-time: 0.0908
+
+mid point: [7310052, 4996261]
+10000000 elements:
+find median using nth_element : PBBS-time: 0.0652
+find median using __gnu_parallel : PBBS-time: 0.102
+
+mid point: [66694995, 48865057]
+100000000 elements:
+find median using nth_element : PBBS-time: 2.06
+find median using __gnu_parallel : PBBS-time: 1.1
+
+mid point: [557590908, 463129819]
+1000000000 elements:
+find median using nth_element : PBBS-time: 21
+find median using __gnu_parallel : PBBS-time: 11.1
+

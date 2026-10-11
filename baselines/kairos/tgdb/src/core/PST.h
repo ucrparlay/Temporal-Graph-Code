@@ -929,8 +929,8 @@ class PST<IntervalType<IntType, PayloadType>> {
     par_merge_psum_t.start();
 #endif
     // Build prefix sums.
-    size_t num_results = pbbs::sequence::plusReduce(offsets, num_partitions);
-    pbbs::sequence::plusScan(offsets, offsets, num_partitions);
+    size_t num_results = ::sequence::plusReduce(offsets, num_partitions);
+    ::sequence::plusScan(offsets, offsets, num_partitions);
     std::vector<IntervalT> results(num_results);  // XXX: expensive init
 #ifdef PERF_DEBUG
     par_merge_psum_t.stop();
@@ -1000,7 +1000,7 @@ class PST<IntervalType<IntType, PayloadType>> {
     }
 
     CountResultsParallelHelper(root_, worker_results, max_x, min_y, max_y);
-    size_t n_results = pbbs::sequence::plusReduce(worker_results, n_workers);
+    size_t n_results = ::sequence::plusReduce(worker_results, n_workers);
 
     return n_results;
   }

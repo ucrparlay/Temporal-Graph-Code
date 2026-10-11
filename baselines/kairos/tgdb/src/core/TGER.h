@@ -1147,8 +1147,8 @@ class TGER {
     par_merge_psum_t.start();
 #endif
     // Build prefix sums.
-    intT num_results = pbbs::sequence::plusReduce(offsets, num_partitions);
-    pbbs::sequence::plusScan(offsets, offsets, num_partitions);
+    intT num_results = ::sequence::plusReduce(offsets, num_partitions);
+    ::sequence::plusScan(offsets, offsets, num_partitions);
     std::vector<IntervalT> results(
         num_results);  // FIXME: expensive init (use newA instead?)
 #ifdef PERF_DEBUG
@@ -1341,7 +1341,7 @@ class TGER {
 
     CountResultsParallelHelper(root_, worker_results, heap_bound, min_BST,
                                max_BST);
-    intT n_results = pbbs::sequence::plusReduce(worker_results, n_workers);
+    intT n_results = ::sequence::plusReduce(worker_results, n_workers);
 
     return n_results;
   }
