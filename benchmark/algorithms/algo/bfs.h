@@ -15,92 +15,74 @@
 #define UINT_E_MAX std::numeric_limits<uintV>::max()
 #include "types.h"
 
-struct TemporalBFS_F {
-  std::atomic<uintV>* Parents;
+#include <atomic>
+#include <cstdint>
+#include <memory>
 
-  explicit TemporalBFS_F(std::atomic<uintV>* parents)
-      : Parents(parents) {}
+struct TemporalBFS_F {
+  std::atomic<uint64_t>* seen;
+
+  explicit TemporalBFS_F(
+      std::atomic<uint64_t>* bits) : seen(bits) {}
 
   inline bool cond(uintV d) const {
-    return Parents[d].load(std::memory_order_relaxed) == UINT_E_MAX;
+    const size_t idx = static_cast<size_t>(d) >> 6;
+    const uint64_t mask = uint64_t{1} << (d & 63);
+
+    return !(seen[idx].load(std::memory_order_relaxed)
+             & mask);
   }
 
   template <class Edge>
   inline bool updateAtomic(
-      uintV s,
-      uintV d,
-      const Edge& /* edge */) const {
+      uintV /*s*/, uintV d, const Edge&) const {
 
-    uintV expected = UINT_E_MAX;
+    const size_t idx = static_cast<size_t>(d) >> 6;
+    const uint64_t mask = uint64_t{1} << (d & 63);
 
-    return Parents[d].compare_exchange_strong(
-        expected,
-        static_cast<uintV>(s),
-        std::memory_order_relaxed,
-        std::memory_order_relaxed);
+    const uint64_t old =
+        seen[idx].fetch_or(
+            mask, std::memory_order_relaxed);
+
+    return (old & mask) == 0;
   }
 };
-
 
 template <
     class GraphT,
     class EdgeT = typename GraphT::Edge,
     class PredT = typename GraphT::Predicate>
 uint64_t TemporalBFS_LigraStyle(
-    uintV start_vertex_id,
+    uintV source,
     const GraphT& G,
     const std::vector<PredT>& predicates,
     bool count_visited = false) {
 
-  static_assert(
-      std::is_same_v<EdgeT, typename GraphT::Edge>,
-      "EdgeT must match GraphT::Edge");
-
-  static_assert(
-      std::is_same_v<PredT, typename GraphT::Predicate>,
-      "PredT must match GraphT::Predicate");
-
   const size_t n = G.num_vertices();
 
-  // ------------------------------------------------------------
+  if (source >= n) return 0;
 
-  // Parents
+  const size_t num_words = (n + 63) / 64;
 
-  // ------------------------------------------------------------
-
-  auto* Parents = new std::atomic<uintV>[n];
+  auto seen =
+      std::make_unique<std::atomic<uint64_t>[]>(num_words);
 
   parlay::parallel_for(
-      0,
-      n,
+      0, num_words,
       [&](size_t i) {
-        Parents[i].store(
-            UINT_E_MAX,
-            std::memory_order_relaxed);
+        seen[i].store(0, std::memory_order_relaxed);
       });
 
-  Parents[start_vertex_id].store(
-
-      static_cast<uintV>(start_vertex_id),
-
+  seen[static_cast<size_t>(source) >> 6].store(
+      uint64_t{1} << (source & 63),
       std::memory_order_relaxed);
 
-
   TemporalVertexSubset Frontier(
-
-      static_cast<uintV>(n),
-
-      start_vertex_id);
+      static_cast<uintV>(n), source);
 
   TemporalEdgeMap<GraphT> edge_map(G);
 
-  TemporalBFS_F bfs_f(Parents);
-
-  //
-
-  // GA.m / 20
-
-  //
+  TemporalBFS_F bfs_f(seen.get());
 
   const long threshold =
       static_cast<long>(G.num_edges() / 20);
@@ -108,41 +90,19 @@ uint64_t TemporalBFS_LigraStyle(
   while (!Frontier.isEmpty()) {
     TemporalVertexSubset output =
         edge_map.temporalEdgeMap(
-
-            Frontier,
-
-            predicates,
-
-            bfs_f,
-
-            threshold);
+            Frontier, predicates, bfs_f, threshold);
 
     Frontier = std::move(output);
+  }
+  if (!count_visited) return 0;
 
+  uint64_t visited = 0;
+  for (size_t i = 0; i < num_words; ++i) {
+    visited += __builtin_popcountll(
+        seen[i].load(std::memory_order_relaxed));
   }
 
-  uint64_t visited_vertices = 0;
-
-  if (count_visited) {
-
-    for (size_t i = 0; i < n; ++i) {
-
-      if (Parents[i].load(std::memory_order_relaxed)
-
-          != UINT_E_MAX) {
-
-        ++visited_vertices;
-
-      }
-
-    }
-
-  }
-
-  delete[] Parents;
-
-  return visited_vertices;
-
+  return visited;
 }
 
 template <class GraphT, class EdgeT, class PredT>

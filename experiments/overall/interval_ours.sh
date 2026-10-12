@@ -54,6 +54,7 @@ run_dataset() {
         }
         END { printf "%.9f", sum }
     ' "$log_file")"
+    bfs_total=$(awk -v x="$bfs_total" 'BEGIN {printf "%.9f", x * 10}')
 
     cc_total="$(awk '
         /^\[temporal_cc\] avg_time_s=/ {
@@ -83,10 +84,10 @@ run_dataset() {
     echo "[$idx/$total] Finished $name: BFS=$bfs_total s, CC=$cc_total s, KCore=$kcore_total s"
 }
 
+run_dataset 4 5 "bitcoin"       "bitcoin"
 run_dataset 1 5 "stackoverflow" "stackoverflow"
 run_dataset 2 5 "reddit-reply"  "reddit"
 run_dataset 3 5 "btc-stream"    "btc-stream"
-run_dataset 4 5 "bitcoin"       "bitcoin"
 run_dataset 5 5 "wikipedia"     "wikipedia"
 
 echo "[Done] All datasets finished."

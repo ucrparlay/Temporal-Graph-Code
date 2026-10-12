@@ -189,3 +189,6 @@ int parallel_main(int argc, char* argv[]) {
 
   return 0;
 }
+int main(int argc, char* argv[]) {
+    return parallel_main(argc, argv);
+}

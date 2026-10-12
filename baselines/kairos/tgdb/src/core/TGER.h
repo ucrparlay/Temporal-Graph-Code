@@ -336,28 +336,59 @@ class TGER {
     std::nth_element(remaining, remaining + mid_idx, remaining + n,
                      CmpByBSTDimension);
 
-    // Now that we have the mid-point...
-    const IntervalT& mid = remaining[mid_idx];
+    // Find median BST coordinate.
+    const Timestamp pivot = BSTField(remaining[mid_idx]);
 
-    // Partition by below & above median (left and right), preserving relative
-    // order.
-    const auto it = std::stable_partition(
-        sorted_by_heap + start, sorted_by_heap + end,
-        [&mid](const IntervalT& i) { return BSTField(i) < BSTField(mid); });
+    // Number of elements strictly smaller than pivot.
+    intT less_count = 0;
 
-    // Recurse:
-    //  left subtree boundaries = [left_lower, left_upper)
-    //  right subtree boundaries = [right_lower, right_upper)
+    for (intT i = 0; i < n; ++i) {
+      if (BSTField(sorted_by_heap[start + i]) < pivot) {
+        ++less_count;
+      }
+    }
+
+    // Distribute ties between left and right.
+    // The left subtree must contain exactly mid_idx elements.
+    intT ties_left = mid_idx - less_count;
+
+    intT left_pos = 0;
+    intT right_pos = mid_idx;
+
+    // Reuse 'remaining' as temporary partition storage.
+    // Iterating over the original heap-sorted array preserves
+    // heap order within both subtrees.
+    for (intT i = 0; i < n; ++i) {
+      const IntervalT& e = sorted_by_heap[start + i];
+      const Timestamp key = BSTField(e);
+
+      if (key < pivot || (key == pivot && ties_left > 0)) {
+        remaining[left_pos++] = e;
+
+        if (key == pivot) {
+          --ties_left;
+        }
+      } else {
+        remaining[right_pos++] = e;
+      }
+    }
+
+    CHECK_EQ(left_pos, mid_idx);
+    CHECK_EQ(right_pos, n);
+
+    // Copy balanced partition back to the original array.
+    std::copy_n(remaining, n, sorted_by_heap + start);
+
     Timestamp left_lower = start;
-    Timestamp left_upper = (it - sorted_by_heap);  // open ended
+    Timestamp left_upper = start + mid_idx;
+
     Timestamp right_lower = left_upper;
-    Timestamp right_upper = end;  // open ended
-    node.BST_mid_ = BSTField(mid);
+    Timestamp right_upper = end;
+
+    node.BST_mid_ = pivot;
     node.left_ = nullptr;
     node.right_ = nullptr;
 
-    // Now that we're done accessing mid, we can free the copy of
-    // "sorted_by_heap".
     free(remaining);
 
     // As is tradition: always check first to see if it's advantageous to do

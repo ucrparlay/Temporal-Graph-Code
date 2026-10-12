@@ -155,6 +155,7 @@ run_dataset() {
 
     local bfs_total cc_total kcore_total extract_total query_count
     read -r bfs_total cc_total kcore_total extract_total query_count <<< "$totals"
+    bfs_total=$(awk -v x="$bfs_total" 'BEGIN {printf "%.9f", x * 10}')
 
     {
         echo
