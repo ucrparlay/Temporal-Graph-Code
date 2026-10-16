@@ -38,94 +38,76 @@ namespace scc_detail {
     parlay::sequence<size_t> in_offsets;
     parlay::sequence<uintV> in_edges;
   };
- template <class GraphT, class EdgeT, class PredT>
+  template <class GraphT, class EdgeT, class PredT>
   DirectedCSR BuildDirectedCSR(const GraphT& G, const std::vector<PredT>& preds) {
-    const uintV n = G.num_vertices();
-
     DirectedCSR H;
-    H.n = n;
+    H.n = G.num_vertices();
     H.m = 0;
 
-    H.out_offsets = parlay::sequence<size_t>(static_cast<size_t>(n) + 1, 0);
-    H.in_offsets = parlay::sequence<size_t>(static_cast<size_t>(n) + 1, 0);
-
-    if (n == 0) return H;
-
-    VertexSet all = AllVertices(n);
-
-    parlay::sequence<size_t> out_deg(n, 0);
-
-    std::vector<std::atomic<size_t>> in_deg(n);
-    parlay::parallel_for(0, n, [&](size_t i) {
-      in_deg[i].store(0, std::memory_order_relaxed);
-    });
-
-    // Pass 1
-    G.vertex_map(all, [&](uintV u) {
-      auto edges = G.get_edges(u, preds);
-
-      std::atomic<size_t> local_out{0};
-
-      G.edge_map(edges, [&](const EdgeT& e) {
-        uintV v = e.v;
-        if (v < n) {
-          local_out.fetch_add(1, std::memory_order_relaxed);
-          in_deg[v].fetch_add(1, std::memory_order_relaxed);
-        }
-        return 0;
-      });
-
-      out_deg[u] = local_out.load(std::memory_order_relaxed);
-      return 0;
-    });
-
-    // Prefix sums. 
-    H.out_offsets[0] = 0;
-    H.in_offsets[0] = 0;
-
-    for (uintV u = 0; u < n; ++u) {
-      H.out_offsets[static_cast<size_t>(u) + 1] =
-          H.out_offsets[u] + out_deg[u];
-
-      H.in_offsets[static_cast<size_t>(u) + 1] =
-          H.in_offsets[u] + in_deg[u].load(std::memory_order_relaxed);
+    if (H.n == 0) {
+      H.out_offsets = parlay::sequence<size_t>(1, 0);
+      H.in_offsets = parlay::sequence<size_t>(1, 0);
+      return H;
     }
 
-    H.m = H.out_offsets[n];
+    // TemporalGraph::extract_graph handles timestamp windows and the
+    // container-specific fast path for interval Cover(t) where available.
+    auto extracted = G.extract_graph(preds);
+    H.n = extracted.n;
+    H.m = extracted.m();
+    H.out_offsets = std::move(extracted.offsets);
+    H.out_edges = std::move(extracted.edges);
 
-    H.out_edges = parlay::sequence<uintV>::uninitialized(H.m);
+    // Count in-degrees directly from the flattened extracted edge array.
+    // Reuse this buffer as atomic insertion cursors in the second pass.
+    parlay::sequence<size_t> in_degree(H.n, 0);
+    parlay::parallel_for(0, H.m, [&](size_t j) {
+      const uintV v = H.out_edges[j];
+      __atomic_fetch_add(&in_degree[v], size_t{1}, __ATOMIC_RELAXED);
+    }, 2048);
+
+    {
+      auto scan_result = parlay::scan(in_degree);
+      const auto& prefix = scan_result.first;
+      H.in_offsets = parlay::sequence<size_t>::uninitialized(
+          static_cast<size_t>(H.n) + 1);
+      parlay::parallel_for(0, static_cast<size_t>(H.n), [&](size_t u) {
+        H.in_offsets[u] = prefix[u];
+        in_degree[u] = prefix[u];  // atomic insertion cursor for vertex u
+      });
+      H.in_offsets[H.n] = scan_result.second;
+    }  // Release the temporary scan buffer before allocating in_edges.
     H.in_edges = parlay::sequence<uintV>::uninitialized(H.m);
 
-    std::vector<std::atomic<size_t>> in_cursor(n);
-    parlay::parallel_for(0, n, [&](size_t i) {
-      in_cursor[i].store(H.in_offsets[i], std::memory_order_relaxed);
-    });
-
-    // Pass 2
-    G.vertex_map(all, [&](uintV u) {
-      auto edges = G.get_edges(u, preds);
-
-      std::atomic<size_t> out_cursor{H.out_offsets[u]};
-
-      G.edge_map(edges, [&](const EdgeT& e) {
-        uintV v = e.v;
-        if (v < n) {
-          size_t out_pos = out_cursor.fetch_add(1, std::memory_order_relaxed);
-          H.out_edges[out_pos] = v;
-
-          size_t in_pos = in_cursor[v].fetch_add(1, std::memory_order_relaxed);
-          H.in_edges[in_pos] = u;
+    // Balance work by edge blocks instead of vertices. A single high-degree
+    // vertex can span multiple blocks and be processed by multiple workers.
+    constexpr size_t kEdgeBlock = 1 << 15;
+    const size_t n_blocks = (H.m / kEdgeBlock) + (H.m % kEdgeBlock != 0);
+    parlay::parallel_for(0, n_blocks, [&](size_t block) {
+      const size_t begin = block * kEdgeBlock;
+      const size_t end = std::min(begin + kEdgeBlock, H.m);
+      const auto first_larger = std::upper_bound(
+          H.out_offsets.begin(), H.out_offsets.end(), begin);
+      size_t u = static_cast<size_t>(first_larger - H.out_offsets.begin()) - 1;
+      size_t pos = begin;
+      while (pos < end) {
+        // Skip any vertices whose out-degree is zero.
+        while (H.out_offsets[u + 1] <= pos) ++u;
+        const size_t stop = std::min(end, H.out_offsets[u + 1]);
+        for (size_t j = pos; j < stop; ++j) {
+          const uintV v = H.out_edges[j];
+          const size_t dst = __atomic_fetch_add(
+              &in_degree[v], size_t{1}, __ATOMIC_RELAXED);
+          H.in_edges[dst] = static_cast<uintV>(u);
         }
-        return 0;
-      });
-
-      return 0;
-    });
+        pos = stop;
+        ++u;
+      }
+    }, 1);
 
     return H;
   }
 }
-
 
 namespace scc_pasgal {
 

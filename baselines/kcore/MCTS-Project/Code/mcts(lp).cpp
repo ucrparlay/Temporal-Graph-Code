@@ -52,6 +52,7 @@
 #include<stdlib.h>
 #include<unordered_map>
 #include<unordered_set>
+#include <climits>
 #include<map>
 #include<cstring>
 const int VMAX = 4000000;

@@ -688,183 +688,165 @@ static size_t StaticBFS_Serial(uintV source, const StaticGraph& SG) {
 }
 
 
-
 class StaticBFSLigraEngine {
  private:
-  static constexpr uintV INF = std::numeric_limits<uintV>::max();
-
-  static constexpr size_t EDGE_THRESHOLD = 20;
-  static constexpr size_t VERTEX_THRESHOLD = 20;
-  static constexpr size_t PARALLEL_GRAIN = 1024;
+  using Word = uint64_t;
+  static constexpr uintV INVALID = std::numeric_limits<uintV>::max();
+  static constexpr size_t EDGE_GRAIN = 1024;
+  static constexpr size_t HIGH_DEGREE = 8192;
 
   const StaticGraph& G;
   const size_t n;
   const size_t m;
+  const size_t words;
+  const bool symmetric_csr;
 
-  std::unique_ptr<std::atomic<uintV>[]> dist;
-
+  std::unique_ptr<std::atomic<Word>[]> visited;
+  std::unique_ptr<std::atomic<Word>[]> frontier_bits;
   hashbag<uintV> next_bag;
-
   parlay::sequence<uintV> packed_frontier;
+  parlay::sequence<uintV> nonisolated;
+  bool nonisolated_ready = false;
+
+  static size_t word_id(uintV u) { return static_cast<size_t>(u) >> 6; }
+  static Word bit(uintV u) { return Word{1} << (u & 63); }
+
+  bool was_visited(uintV v) const {
+    return (visited[word_id(v)].load(std::memory_order_relaxed) & bit(v)) != 0;
+  }
+  bool try_visit(uintV v) {
+    const Word mask = bit(v);
+    auto& w = visited[word_id(v)];
+    // Read first to avoid unnecessary contended RMWs (not relied on for correctness).
+    if (w.load(std::memory_order_relaxed) & mask) return false;
+    return (w.fetch_or(mask, std::memory_order_relaxed) & mask) == 0;
+  }
+  bool in_frontier(uintV u) const {
+    return (frontier_bits[word_id(u)].load(std::memory_order_relaxed) & bit(u)) != 0;
+  }
+  void build_frontier_bits(const parlay::sequence<uintV>& frontier) {
+    if (!frontier_bits) {
+      frontier_bits.reset(new std::atomic<Word>[std::max<size_t>(words, 1)]);
+    }
+    parlay::parallel_for(0, words, [&](size_t i) {
+      frontier_bits[i].store(0, std::memory_order_relaxed);
+    });
+    parlay::parallel_for(0, frontier.size(), [&](size_t i) {
+      const uintV u = frontier[i];
+      frontier_bits[word_id(u)].fetch_or(bit(u), std::memory_order_relaxed);
+    });
+  }
+  void prepare_nonisolated() {
+    if (nonisolated_ready) return;
+    auto vertices = parlay::tabulate<uintV>(n, [&](size_t i) {
+      return static_cast<uintV>(i);
+    });
+    nonisolated = parlay::filter(vertices, [&](uintV v) {
+      return G.degree(v) > 0;
+    });
+    nonisolated_ready = true;
+  }
 
  public:
-  explicit StaticBFSLigraEngine(const StaticGraph& graph)
+  explicit StaticBFSLigraEngine(const StaticGraph& graph,
+                                 bool symmetric_csr_input = true)
       : G(graph),
         n(graph.num_vertices()),
         m(graph.edges.size()),
-        dist(new std::atomic<uintV>[n]),
+        words((n + 63) / 64),
+        symmetric_csr(symmetric_csr_input),
+        visited(new std::atomic<Word>[std::max<size_t>(words, 1)]),
         next_bag(std::max<size_t>(n, 1)),
-        packed_frontier(
-            parlay::sequence<uintV>::uninitialized(n)) {}
+        packed_frontier(parlay::sequence<uintV>::uninitialized(n)) {}
 
+  // Workspace is reused; calls to bfs() on the same engine must be serial.
+  // Includes the source in the reached count.
   size_t bfs(uintV source) {
-    if (source >= n) return 0;
+    if (static_cast<size_t>(source) >= n) return 0;
 
-    // Reset distances.
-    parlay::parallel_for(
-        0, n,
-        [&](size_t i) {
-          dist[i].store(INF, std::memory_order_relaxed);
-        });
-
-    dist[source].store(0, std::memory_order_relaxed);
+    parlay::parallel_for(0, words, [&](size_t i) {
+      visited[i].store(0, std::memory_order_relaxed);
+    });
+    visited[word_id(source)].store(bit(source), std::memory_order_relaxed);
 
     parlay::sequence<uintV> frontier(1, source);
-
-    size_t visited_count = 1;
-    uintV level = 0;
+    size_t reached = 1;
+    bool pull_mode = false;
 
     while (!frontier.empty()) {
-      const uintV next_level = level + 1;
-
-      // Estimate the number of outgoing frontier edges.
-      auto degrees = parlay::delayed_seq<size_t>(
-          frontier.size(),
-          [&](size_t i) {
-            return G.degree(frontier[i]);
-          });
-
+      auto degrees = parlay::delayed_seq<size_t>(frontier.size(), [&](size_t i) {
+        return static_cast<size_t>(G.degree(frontier[i]));
+      });
       const size_t frontier_edges = parlay::reduce(degrees);
 
-      // Ligra-inspired direction switching.
-      const bool use_push =
-          frontier_edges < std::max<size_t>(m / EDGE_THRESHOLD, 1) ||
-          frontier.size() <
-              std::max<size_t>(n / VERTEX_THRESHOLD, 1);
-
-      parlay::sequence<uintV> next;
-
-      if (use_push) {
-        // ==================================================
-        // Sparse push
-        // ==================================================
-        next_bag.clear();
-
-        parlay::parallel_for(
-            0, frontier.size(),
-            [&](size_t i) {
-              const uintV u = frontier[i];
-
-              const size_t deg = G.degree(u);
-              const uintV* nbrs = G.neighbors(u);
-
-              auto process_edge = [&](size_t j) {
-                const uintV v = nbrs[j];
-
-                if (dist[v].load(
-                        std::memory_order_relaxed) != INF) {
-                  return;
-                }
-
-                uintV expected = INF;
-
-                if (dist[v].compare_exchange_strong(
-                        expected,
-                        next_level,
-                        std::memory_order_relaxed,
-                        std::memory_order_relaxed)) {
-                  next_bag.insert(v);
-                }
-              };
-
-              if (deg < PARALLEL_GRAIN) {
-                for (size_t j = 0; j < deg; ++j) {
-                  process_edge(j);
-                }
-              } else {
-                parlay::parallel_for(
-                    0, deg,
-                    process_edge,
-                    PARALLEL_GRAIN);
-              }
-            });
-
-        const size_t next_size =
-            next_bag.pack_into(
-                parlay::make_slice(packed_frontier));
-
-        next = parlay::tabulate<uintV>(
-            next_size,
-            [&](size_t i) {
-              return packed_frontier[i];
-            });
-
+      // Same m/20 work-based trigger used by Temporal Ligra-style EdgeMap;
+      // minimum work and hysteresis prevent repeated tiny whole-graph pulls.
+      if (symmetric_csr && m > 0) {
+        if (!pull_mode) {
+          pull_mode = frontier_edges >= 4096 && frontier_edges > m / 20;
+        } else {
+          pull_mode = frontier_edges >= 2048 && frontier_edges > m / 40;
+        }
       } else {
-        // ==================================================
-        // Dense pull
-        //
-        // Requires symmetric CSR.
-        // Each destination vertex is owned by one worker.
-        // ==================================================
-
-        auto candidates = parlay::tabulate<uintV>(
-            n,
-            [&](size_t i) -> uintV {
-              const uintV v = static_cast<uintV>(i);
-
-              if (dist[v].load(
-                      std::memory_order_relaxed) != INF) {
-                return INF;
-              }
-
-              const size_t deg = G.degree(v);
-              const uintV* nbrs = G.neighbors(v);
-
-              for (size_t j = 0; j < deg; ++j) {
-                const uintV u = nbrs[j];
-
-                if (dist[u].load(
-                        std::memory_order_relaxed) == level) {
-                  dist[v].store(
-                      next_level,
-                      std::memory_order_relaxed);
-                  return v;
-                }
-              }
-
-              return INF;
-            });
-
-        next = parlay::filter(
-            candidates,
-            [&](uintV v) {
-              return v != INF;
-            });
+        pull_mode = false;
       }
 
-      visited_count += next.size();
+      parlay::sequence<uintV> next;
+      if (!pull_mode) {
+        // Temporal-style sparse edgeMap: a bit is set exactly once (atomic OR),
+        // and only the successful discoverer inserts the new vertex.
+        next_bag.clear();
+        parlay::parallel_for(0, frontier.size(), [&](size_t i) {
+          const uintV u = frontier[i];
+          const size_t degree = G.degree(u);
+          const uintV* nbrs = G.neighbors(u);
+          auto process_edge = [&](size_t j) {
+            uintV v = nbrs[j];
+            if (try_visit(v)) next_bag.insert(v);
+          };
+          if (degree >= HIGH_DEGREE && frontier.size() < 4096) {
+            parlay::parallel_for(0, degree, process_edge, EDGE_GRAIN);
+          } else {
+            for (size_t j = 0; j < degree; ++j) process_edge(j);
+          }
+        });
+        const size_t next_size = next_bag.pack_into(
+            parlay::make_slice(packed_frontier));
+        next = parlay::tabulate<uintV>(next_size, [&](size_t i) {
+          return packed_frontier[i];
+        });
+      } else {
+        // Requires undirected/symmetrized CSR. For each unvisited vertex v,
+        // check its in-neighbors (= out-neighbors in symmetric CSR) against
+        // a READ-ONLY bitmap of the CURRENT frontier. Do not test visited
+        // bits for neighbor membership: that would break BFS layering.
+        prepare_nonisolated();
+        build_frontier_bits(frontier);
+        auto candidates = parlay::tabulate<uintV>(nonisolated.size(),
+            [&](size_t i) {
+              const uintV v = nonisolated[i];
+              if (was_visited(v)) return INVALID;
+              const uintV* nbrs = G.neighbors(v);
+              const size_t degree = G.degree(v);
+              for (size_t j = 0; j < degree; ++j) {
+                if (in_frontier(nbrs[j])) {
+                  return try_visit(v) ? v : INVALID;
+                }
+              }
+              return INVALID;
+            });
+        next = parlay::filter(candidates, [&](uintV v) {
+          return v != INVALID;
+        });
+      }
+      reached += next.size();
       frontier = std::move(next);
-      level = next_level;
     }
-
-    return visited_count;
+    return reached;
   }
 };
 
-// One-shot interface (includes workspace allocation).
-inline size_t StaticBFS_Ligra(
-    uintV source,
-    const StaticGraph& SG) {
-  StaticBFSLigraEngine engine(SG);
+inline size_t StaticBFS_Ligra(uintV source, const StaticGraph& SG) {
+  StaticBFSLigraEngine engine(SG, /*symmetric_csr=*/true);
   return engine.bfs(source);
 }

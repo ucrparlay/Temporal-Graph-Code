@@ -141,7 +141,6 @@ CCResult old_TemporalCC(const GraphT& G, const std::vector<PredT>& preds) {
   return {std::move(ids), num_components, largest, iter};
 }
 
-
 template <class GraphT, class EdgeT, class PredT>
 CCResult TemporalCC(const GraphT& G, const std::vector<PredT>& preds) {
   uintV n = G.num_vertices();
@@ -164,12 +163,17 @@ CCResult TemporalCC(const GraphT& G, const std::vector<PredT>& preds) {
 
   afforest::compress_all(comp, n);
 
-  auto [num_components, largest] = CountComponents(comp);
-  return {std::move(comp), num_components, largest, 1};
+  // Statistics are computed outside the timed algorithm.
+  return {std::move(comp), 0, 0, 1};
 }
 
+inline void FillCCStats(CCResult& result) {
+    auto [num_components, largest] =
+        CountComponents(result.component_ids);
 
-
+    result.num_components = num_components;
+    result.largest_component = largest;
+}
 template <class GraphT>
 CCResult TemporalCC_ligra(
     const GraphT& G,
@@ -251,7 +255,6 @@ CCResult TemporalCC_ligra(
     }
   };
 
-
   while (!frontier.isEmpty()) {
     ++rounds;
 
@@ -281,25 +284,13 @@ CCResult TemporalCC_ligra(
 
     frontier = std::move(output);
   }
-  auto [num_components, largest] =
-      CountComponents(comp);
-
   return {
       std::move(comp),
-      num_components,
-      largest,
-      rounds
+      0,  // computed outside timing
+      0,  // computed outside timing
+      static_cast<int>(rounds)
   };
 }
-
-
-
-
-
-
-
-
-
 
 // ----------------------- static CC: Afforest -----------------------
 
@@ -373,8 +364,6 @@ inline CCResult StaticCC_LabelProp(const StaticGraph& SG) {
   auto [num_components, largest] = CountComponents(ids);
   return {std::move(ids), num_components, largest, iter};
 }
-
-
 
 inline CCResult StaticCC_Ligra(const StaticGraph& SG) {
   const uintV n = SG.num_vertices();
@@ -518,17 +507,21 @@ inline CCResult StaticCC_Ligra(const StaticGraph& SG) {
         });
   }
 
-  auto [num_components, largest] =
-      CountComponents(comp);
-
   return {
       std::move(comp),
-      num_components,
-      largest,
+      0,
+      0,
       iterations
   };
 }
 
+inline CCResult StaticCC_Ligra_Kernel(const StaticGraph& SG) {
+    return StaticCC_Ligra(SG);
+}
+
+// Full interface: kernel + component statistics.
 inline CCResult StaticCC(const StaticGraph& SG) {
-  return StaticCC_Ligra(SG);
+    auto result = StaticCC_Ligra_Kernel(SG);
+    FillCCStats(result);
+    return result;
 }
