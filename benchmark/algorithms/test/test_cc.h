@@ -135,53 +135,104 @@ void RunIntervalTemporalCCBenchmark(
               << " iters=" << last_iters
               << "\n";
 }
-void RunTimestampStaticCCBenchmark(const TGraph& G,int32_t ts_start, int32_t ts_end) {
+void RunTimestampStaticCCBenchmark(
+    const TGraph& G, int32_t ts_start, int32_t ts_end) {
+
     auto preds = MakeWindowPredicates(ts_start, ts_end);
     auto [eg, extract_time] = ExtractStaticGraph(G, preds);
     StaticGraph SG = std::move(eg);
     EmitQueryInfo(SG);
 
-    std::cout << "[static_cc] ts_window=[" << ts_start << ","
-              << ts_end << "]"
-              << " bidirectional=" << (FLAGS_bidirectional ? "true" : "false")
+    const bool is_ligra = (FLAGS_static_cc_impl == "ligra");
+
+    std::cout << "[static_cc] ts_window=["
+              << ts_start << "," << ts_end << "]"
+              << " bidirectional="
+              << (FLAGS_bidirectional ? "true" : "false")
               << " rounds=" << FLAGS_rounds
               << " impl=" << FLAGS_static_cc_impl
               << " graph_type=timestamp\n";
 
     if (!FLAGS_bidirectional) {
-      std::cerr << "[static_cc] Warning: CC requires undirected graph. "
-                   "Consider using --bidirectional=true.\n";
+        std::cerr
+            << "[static_cc] Warning: CC requires undirected graph. "
+               "Consider using --bidirectional=true.\n";
     }
 
-    RunWarmup("[static_cc]", [&]() { return RunStaticCCImpl(SG); });
+    auto run_cc = [&]() -> CCResult {
+        if (is_ligra) {
+            return StaticCC_Ligra_Kernel(SG);
+        }
+        return RunStaticCCImpl(SG);
+    };
+
+    RunWarmup("[static_cc]", [&]() {
+        return run_cc();
+    });
 
     double total_time = 0.0;
+    double total_stats = 0.0;
+    double total_full = 0.0;
+
     size_t last_num_comp = 0;
     size_t last_largest = 0;
     int last_iters = 0;
-    for (uint32_t r = 0; r < FLAGS_rounds; r++) {
-      auto t0 = Clock::now();
-      auto result = RunStaticCCImpl(SG);
-      auto t1 = Clock::now();
-      double elapsed = SecondsSince(t0, t1);
-      total_time += elapsed;
-      last_num_comp = result.num_components;
-      last_largest = result.largest_component;
-      last_iters = result.iterations;
-      std::cout << "[static_cc] round=" << r
-                << " components=" << result.num_components
-                << " largest=" << result.largest_component
-                << " iters=" << result.iterations
-                << " time_s=" << elapsed << "\n";
+
+    for (uint32_t r = 0; r < FLAGS_rounds; ++r) {
+        auto t0 = Clock::now();
+
+        auto result = run_cc();
+
+        auto t1 = Clock::now();
+
+        const double elapsed = SecondsSince(t0, t1);
+
+        double stats_s = 0.0;
+
+        if (is_ligra) {
+            auto stats_t0 = Clock::now();
+
+            FillCCStats(result);
+
+            auto stats_t1 = Clock::now();
+
+            stats_s = SecondsSince(stats_t0, stats_t1);
+        }
+
+        const double full_s = elapsed + stats_s;
+
+        total_time += elapsed;
+        total_stats += stats_s;
+        total_full += full_s;
+
+        last_num_comp = result.num_components;
+        last_largest = result.largest_component;
+        last_iters = result.iterations;
+
+        std::cout << "[static_cc] round=" << r
+                  << " components=" << result.num_components
+                  << " largest=" << result.largest_component
+                  << " iters=" << result.iterations
+                  << " time_s=" << elapsed
+                  << " stats_s=" << stats_s
+                  << " full_s=" << full_s
+                  << " stats_in_kernel="
+                  << (is_ligra ? "false" : "true")
+                  << "\n";
     }
 
-    std::cout << "[static_cc] avg_time_s=" << (total_time / FLAGS_rounds)
+    const double rounds = static_cast<double>(FLAGS_rounds);
+
+    std::cout << "[static_cc] avg_time_s="
+              << (total_time / rounds)
+              << " avg_stats_s=" << (total_stats / rounds)
+              << " avg_full_s=" << (total_full / rounds)
               << " components=" << last_num_comp
               << " largest=" << last_largest
               << " iters=" << last_iters
-              << " extract_s=" << extract_time << "\n";
+              << " extract_s=" << extract_time
+              << "\n";
 }
-
 
 template <class Graph>
 void RunIntervalStaticCCBenchmark(
