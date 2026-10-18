@@ -44,7 +44,37 @@ aggregate_cc() {
     echo "  CC total: $cc_total s ($query_count queries)"
 }
 
-echo "[1/5] Running StackOverflow..."
+
+echo "[1/7] Running flickr-growth..."
+"$BIN" \
+    --graph_type=timestamp \
+    --graph_name=flickr-growth \
+    --input="$DATASET_DIR/growth/timestamp.bin" \
+    --format=bin \
+    --query_file="$DATASET_DIR/growth/timestamp_query.txt" \
+    --rounds=3 \
+    --warmup_rounds=1 \
+    --bidirectional=true \
+    --modes=temporal \
+    > "$LOG_DIR/flickr-growth.log" 2>&1
+aggregate_cc "$LOG_DIR/flickr-growth.log"
+
+
+echo "[2/7] Running youtube-growth..."
+"$BIN" \
+    --graph_type=timestamp \
+    --graph_name=youtube-growth \
+    --input="$DATASET_DIR/youtube/timestamp.bin" \
+    --format=bin \
+    --query_file="$DATASET_DIR/youtube/timestamp_query.txt" \
+    --rounds=3 \
+    --warmup_rounds=1 \
+    --bidirectional=true \
+    --modes=temporal \
+    > "$LOG_DIR/youtube-growth.log" 2>&1
+aggregate_cc "$LOG_DIR/youtube-growth.log"
+
+echo "[3/7] Running StackOverflow..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=stackoverflow \
@@ -60,7 +90,7 @@ echo "[1/5] Running StackOverflow..."
 aggregate_cc "$LOG_DIR/stackoverflow.log"
 
 
-echo "[2/5] Running Reddit-Reply..."
+echo "[4/7] Running Reddit-Reply..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=reddit-reply \
@@ -76,7 +106,7 @@ echo "[2/5] Running Reddit-Reply..."
 aggregate_cc "$LOG_DIR/reddit-reply.log"
 
 
-echo "[3/5] Running BTC-Stream..."
+echo "[5/7] Running BTC-Stream..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=btc-stream \
@@ -92,7 +122,7 @@ echo "[3/5] Running BTC-Stream..."
 aggregate_cc "$LOG_DIR/btc-stream.log"
 
 
-echo "[4/5] Running Bitcoin..."
+echo "[6/7] Running Bitcoin..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=bitcoin \
@@ -108,7 +138,7 @@ echo "[4/5] Running Bitcoin..."
 aggregate_cc "$LOG_DIR/bitcoin.log"
 
 
-echo "[5/5] Running Wikipedia..."
+echo "[7/7] Running Wikipedia..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=wikipedia \

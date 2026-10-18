@@ -308,9 +308,18 @@ static inline const char* KCoreKImplName(
   return "unknown";
 }
 
+// Optional per-query timings for aggregating an entire (window, k) workload.
+// avg_algorithm_s excludes warmup; static extract_s is paid once per query.
+struct TimestampKCoreKTiming {
+  double avg_algorithm_s = 0.0;
+  double extract_s = 0.0;
+  uintV kcore_size = 0;
+};
+
 void RunTimestampTemporalKCoreKBenchmark(
     const TGraph& G, int32_t ts_start, int32_t ts_end, uintV K,
-    kcore_fixed_sampled::KCoreKImpl impl, uintV min_slack) {
+    kcore_fixed_sampled::KCoreKImpl impl, uintV min_slack,
+    TimestampKCoreKTiming* timing_out = nullptr) {
   auto preds = MakeWindowPredicates(ts_start, ts_end);
 
   std::cout << "[temporal_kcore_k]"
@@ -358,11 +367,17 @@ void RunTimestampTemporalKCoreKBenchmark(
             << " kcore_size=" << last_size
             << " impl=" << KCoreKImplName(impl)
             << "\n";
+  if (timing_out) {
+    timing_out->avg_algorithm_s = total_time / FLAGS_rounds;
+    timing_out->extract_s = 0.0;
+    timing_out->kcore_size = last_size;
+  }
 }
 
 void RunTimestampStaticKCoreKBenchmark(
     const TGraph& G, int32_t ts_start, int32_t ts_end, uintV K,
-    kcore_fixed_sampled::KCoreKImpl impl, uintV min_slack) {
+    kcore_fixed_sampled::KCoreKImpl impl, uintV min_slack,
+    TimestampKCoreKTiming* timing_out = nullptr) {
   auto preds = MakeWindowPredicates(ts_start, ts_end);
   auto [eg, extract_time] = ExtractStaticGraph(G, preds);
   StaticGraph SG = std::move(eg);
@@ -412,6 +427,11 @@ void RunTimestampStaticKCoreKBenchmark(
             << " impl=" << KCoreKImplName(impl)
             << " extract_s=" << extract_time
             << "\n";
+  if (timing_out) {
+    timing_out->avg_algorithm_s = total_time / FLAGS_rounds;
+    timing_out->extract_s = extract_time;
+    timing_out->kcore_size = last_size;
+  }
 }
 
 template <class Graph>

@@ -45,7 +45,38 @@ aggregate_scc() {
     echo "  SCC total: $scc_total s ($query_count queries)"
 }
 
-echo "[1/5] Running StackOverflow..."
+echo "[1/7] Running flickr-growth..."
+"$BIN" \
+    --graph_type=timestamp \
+    --graph_name=flickr-growth \
+    --input="$DATASET_DIR/growth/timestamp.bin" \
+    --format=bin \
+    --query_file="$DATASET_DIR/growth/timestamp_query.txt" \
+    --rounds=3 \
+    --warmup_rounds=1 \
+    --bidirectional=false \
+    --modes=temporal \
+    > "$LOG_DIR/flickr-growth.log" 2>&1
+
+aggregate_scc "$LOG_DIR/flickr-growth.log"
+
+
+echo "[2/7] Running youtube-growth..."
+"$BIN" \
+    --graph_type=timestamp \
+    --graph_name=youtube-growth \
+    --input="$DATASET_DIR/youtube/timestamp.bin" \
+    --format=bin \
+    --query_file="$DATASET_DIR/youtube/timestamp_query.txt" \
+    --rounds=3 \
+    --warmup_rounds=1 \
+    --bidirectional=false \
+    --modes=temporal \
+    > "$LOG_DIR/youtube-growth.log" 2>&1
+
+aggregate_scc "$LOG_DIR/youtube-growth.log"
+
+echo "[2/6] Running StackOverflow..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=stackoverflow \
@@ -61,7 +92,7 @@ echo "[1/5] Running StackOverflow..."
 aggregate_scc "$LOG_DIR/stackoverflow.log"
 
 
-echo "[2/5] Running Reddit-Reply..."
+echo "[3/6] Running Reddit-Reply..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=reddit-reply \
@@ -77,7 +108,7 @@ echo "[2/5] Running Reddit-Reply..."
 aggregate_scc "$LOG_DIR/reddit-reply.log"
 
 
-echo "[3/5] Running BTC-Stream..."
+echo "[4/6] Running BTC-Stream..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=btc-stream \
@@ -93,7 +124,7 @@ echo "[3/5] Running BTC-Stream..."
 aggregate_scc "$LOG_DIR/btc-stream.log"
 
 
-echo "[4/5] Running Bitcoin..."
+echo "[5/6] Running Bitcoin..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=bitcoin \
@@ -109,7 +140,7 @@ echo "[4/5] Running Bitcoin..."
 aggregate_scc "$LOG_DIR/bitcoin.log"
 
 
-echo "[5/5] Running Wikipedia..."
+echo "[6/6] Running Wikipedia..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=wikipedia \

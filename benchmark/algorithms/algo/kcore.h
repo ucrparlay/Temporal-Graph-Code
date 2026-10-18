@@ -1,5 +1,7 @@
 #pragma once
 
+#include <chrono>
+#include <iostream>
 #include <atomic>
 #include <new>
 
@@ -691,40 +693,341 @@ inline KCoreFixedResult PeelFixedDispatch(
 // (window filter + simple-graph dedup), then impl selection (auto = sample
 // only when a high-degree vertex exists). Results are identical to
 // TemporalKCoreFixed/StaticKCoreFixed for every impl choice.
-template <class GraphT, class EdgeT, class PredT>
-KCoreFixedResult TemporalKCoreFixedSelect(const GraphT& G,
-                                          const std::vector<PredT>& preds,
-                                          uintV K,
-                                          kcore_fixed_sampled::KCoreKImpl impl,
-                                          uintV min_slack) {
-  uintV n = G.num_vertices();
-  auto neighbors = parlay::tabulate<parlay::sequence<uintV>>(n, [&](size_t u) {
-    auto edges = G.get_edges((uintV)u, preds);
-    parlay::sequence<uintV> nbrs;
-    nbrs.reserve(edges.size());
-    for (const auto& e : edges) nbrs.push_back(e.v);
-    std::sort(nbrs.begin(), nbrs.end());
-    auto last = std::unique(nbrs.begin(), nbrs.end());
-    nbrs.resize(last - nbrs.begin());
-    return nbrs;
-  });
-  return kcore_fixed_sampled::PeelFixedDispatch(neighbors, K, impl, min_slack);
+// Temporal: supports both timestamp and interval graphs.
+namespace kcore_compact_detail {
+
+using ProfileClock = std::chrono::steady_clock;
+
+inline double ElapsedMs(
+    ProfileClock::time_point a,
+    ProfileClock::time_point b) {
+  return std::chrono::duration<double, std::milli>(
+      b - a).count();
 }
 
-inline KCoreFixedResult StaticKCoreFixedSelect(
-    const StaticGraph& SG, uintV K, kcore_fixed_sampled::KCoreKImpl impl,
+// Compact candidates and build an old-ID -> new-ID mapping.
+//
+// new_to_old[i] = original vertex ID
+// old_to_new[u] = compact vertex ID, or INVALID if excluded.
+struct CandidateMap {
+  parlay::sequence<uintV> new_to_old;
+  parlay::sequence<uintV> old_to_new;
+};
+
+inline CandidateMap BuildCandidateMap(
+    const parlay::sequence<uint8_t>& candidate) {
+
+  const size_t n = candidate.size();
+  const uintV INVALID = std::numeric_limits<uintV>::max();
+
+  CandidateMap mapping;
+
+  mapping.new_to_old = parlay::filter(
+      parlay::iota<uintV>(static_cast<uintV>(n)),
+      [&](uintV u) {
+        return candidate[u] != 0;
+      });
+
+  mapping.old_to_new = parlay::sequence<uintV>(n, INVALID);
+
+  parlay::parallel_for(
+      0, mapping.new_to_old.size(),
+      [&](size_t i) {
+        uintV old_id = mapping.new_to_old[i];
+        mapping.old_to_new[old_id] = static_cast<uintV>(i);
+      });
+
+  return mapping;
+}
+
+inline void PrintProfile(
+    const char* type,
+    uintV K,
+    bool use_filter,
+    size_t num_candidates,
+    ProfileClock::time_point t0,
+    ProfileClock::time_point t1,
+    ProfileClock::time_point t2,
+    ProfileClock::time_point t3,
+    ProfileClock::time_point t4,
+    const KCoreFixedResult& result) {
+
+  std::cerr
+      << "[kcore_profile]"
+      << " type=" << type
+      << " k=" << K
+      << " filter=" << (use_filter ? 1 : 0)
+      << " candidates=" << num_candidates
+      << " filter_ms=" << ElapsedMs(t0, t1)
+      << " build_ms=" << ElapsedMs(t1, t2)
+      << " peel_ms=" << ElapsedMs(t2, t3)
+      << " cleanup_ms=" << ElapsedMs(t3, t4)
+      << " total_ms=" << ElapsedMs(t0, t4)
+      << " kcore_size=" << result.kcore_size
+      << '\n';
+}
+
+}  // namespace kcore_compact_detail
+
+
+// ============================================================
+// Temporal: timestamp and interval graphs
+// ============================================================
+
+template <class GraphT, class EdgeT, class PredT>
+KCoreFixedResult TemporalKCoreFixedSelect(
+    const GraphT& G,
+    const std::vector<PredT>& preds,
+    uintV K,
+    kcore_fixed_sampled::KCoreKImpl impl,
     uintV min_slack) {
-  uintV n = SG.num_vertices();
-  auto neighbors = parlay::tabulate<parlay::sequence<uintV>>(n, [&](size_t u) {
-    size_t d = SG.degree((uintV)u);
-    const uintV* raw = SG.neighbors((uintV)u);
-    parlay::sequence<uintV> nbrs;
-    nbrs.reserve(d);
-    for (size_t j = 0; j < d; ++j) nbrs.push_back(raw[j]);
-    std::sort(nbrs.begin(), nbrs.end());
-    auto last = std::unique(nbrs.begin(), nbrs.end());
-    nbrs.resize(last - nbrs.begin());
-    return nbrs;
-  });
-  return kcore_fixed_sampled::PeelFixedDispatch(neighbors, K, impl, min_slack);
+
+  using namespace kcore_compact_detail;
+
+  const uintV n = G.num_vertices();
+  const bool use_filter = (K > 8);
+
+  const auto t0 = ProfileClock::now();
+
+  KCoreFixedResult result{K, 0};
+  ProfileClock::time_point t1, t2, t3;
+
+  size_t num_candidates = n;
+
+  {
+    if (!use_filter) {
+
+      // Original path for K <= 8.
+      t1 = ProfileClock::now();
+
+      auto neighbors =
+          parlay::tabulate<parlay::sequence<uintV>>(
+              n, [&](size_t uu) {
+                uintV u = static_cast<uintV>(uu);
+                parlay::sequence<uintV> nbrs;
+
+                G.for_each_edge(u, preds, [&](const auto& e) {
+                  nbrs.push_back(e.v);
+                });
+
+                std::sort(nbrs.begin(), nbrs.end());
+                auto last = std::unique(nbrs.begin(), nbrs.end());
+                nbrs.resize(last - nbrs.begin());
+
+                return nbrs;
+              });
+
+      t2 = ProfileClock::now();
+
+      result = kcore_fixed_sampled::PeelFixedDispatch(
+          neighbors, K, impl, min_slack);
+
+      t3 = ProfileClock::now();
+
+    } else {
+
+      // Step 1: Raw-degree filtering.
+      auto candidate = parlay::tabulate<uint8_t>(
+          n, [&](size_t uu) {
+            uintV u = static_cast<uintV>(uu);
+
+            return static_cast<uint8_t>(
+                G.num_neighbors(u, preds) >= K);
+          });
+
+      // Step 2: Compact candidate IDs.
+      auto mapping = BuildCandidateMap(candidate);
+
+      num_candidates = mapping.new_to_old.size();
+
+      t1 = ProfileClock::now();
+
+      // Exact early termination:
+      // a nonempty K-core needs at least K+1 vertices.
+      if (num_candidates > static_cast<size_t>(K)) {
+
+        // Step 3: Build only candidate-induced adjacency.
+        auto neighbors =
+            parlay::tabulate<parlay::sequence<uintV>>(
+                num_candidates, [&](size_t ii) {
+
+                  const uintV old_u = mapping.new_to_old[ii];
+
+                  parlay::sequence<uintV> nbrs;
+
+                  G.for_each_edge(
+                      old_u, preds, [&](const auto& e) {
+
+                        const uintV new_v =
+                            mapping.old_to_new[e.v];
+
+                        if (new_v !=
+                            std::numeric_limits<uintV>::max()) {
+                          nbrs.push_back(new_v);
+                        }
+                      });
+
+                  std::sort(nbrs.begin(), nbrs.end());
+                  auto last =
+                      std::unique(nbrs.begin(), nbrs.end());
+                  nbrs.resize(last - nbrs.begin());
+
+                  return nbrs;
+                });
+
+        t2 = ProfileClock::now();
+
+        // Peeling operates on compact IDs.
+        result = kcore_fixed_sampled::PeelFixedDispatch(
+            neighbors, K, impl, min_slack);
+
+        t3 = ProfileClock::now();
+
+      } else {
+        // No K-core can exist.
+        t2 = t1;
+        t3 = t2;
+      }
+    }
+
+  }  // Free adjacency and candidate mapping.
+
+  const auto t4 = ProfileClock::now();
+
+  PrintProfile(
+      "temporal", K, use_filter, num_candidates,
+      t0, t1, t2, t3, t4, result);
+
+  return result;
+}
+
+
+// ============================================================
+// Static: extracted StaticGraph
+// ============================================================
+
+inline KCoreFixedResult StaticKCoreFixedSelect(
+    const StaticGraph& SG,
+    uintV K,
+    kcore_fixed_sampled::KCoreKImpl impl,
+    uintV min_slack) {
+
+  using namespace kcore_compact_detail;
+
+  const uintV n = SG.num_vertices();
+  const bool use_filter = (K > 8);
+
+  const auto t0 = ProfileClock::now();
+
+  KCoreFixedResult result{K, 0};
+  ProfileClock::time_point t1, t2, t3;
+
+  size_t num_candidates = n;
+
+  {
+    if (!use_filter) {
+
+      // Original path
+      t1 = ProfileClock::now();
+
+      auto neighbors =
+          parlay::tabulate<parlay::sequence<uintV>>(
+              n, [&](size_t uu) {
+                uintV u = static_cast<uintV>(uu);
+                parlay::sequence<uintV> nbrs;
+
+                const size_t d = SG.degree(u);
+                const uintV* raw = SG.neighbors(u);
+
+                nbrs.reserve(d);
+
+                for (size_t j = 0; j < d; ++j) {
+                  nbrs.push_back(raw[j]);
+                }
+
+                std::sort(nbrs.begin(), nbrs.end());
+                auto last = std::unique(nbrs.begin(), nbrs.end());
+                nbrs.resize(last - nbrs.begin());
+
+                return nbrs;
+              });
+
+      t2 = ProfileClock::now();
+
+      result = kcore_fixed_sampled::PeelFixedDispatch(
+          neighbors, K, impl, min_slack);
+
+      t3 = ProfileClock::now();
+
+    } else {
+
+      // Step 1: Raw-degree filtering.
+      auto candidate = parlay::tabulate<uint8_t>(
+          n, [&](size_t uu) {
+            uintV u = static_cast<uintV>(uu);
+
+            return static_cast<uint8_t>(
+                SG.degree(u) >= K);
+          });
+
+      // Step 2: Compact candidates.
+      auto mapping = BuildCandidateMap(candidate);
+
+      num_candidates = mapping.new_to_old.size();
+
+      t1 = ProfileClock::now();
+
+      if (num_candidates > static_cast<size_t>(K)) {
+
+        auto neighbors =
+            parlay::tabulate<parlay::sequence<uintV>>(
+                num_candidates, [&](size_t ii) {
+
+                  const uintV old_u = mapping.new_to_old[ii];
+
+                  const size_t d = SG.degree(old_u);
+                  const uintV* raw = SG.neighbors(old_u);
+
+                  parlay::sequence<uintV> nbrs;
+
+                  for (size_t j = 0; j < d; ++j) {
+                    const uintV new_v =
+                        mapping.old_to_new[raw[j]];
+
+                    if (new_v !=
+                        std::numeric_limits<uintV>::max()) {
+                      nbrs.push_back(new_v);
+                    }
+                  }
+
+                  std::sort(nbrs.begin(), nbrs.end());
+                  auto last =
+                      std::unique(nbrs.begin(), nbrs.end());
+                  nbrs.resize(last - nbrs.begin());
+
+                  return nbrs;
+                });
+
+        t2 = ProfileClock::now();
+
+        result = kcore_fixed_sampled::PeelFixedDispatch(
+            neighbors, K, impl, min_slack);
+
+        t3 = ProfileClock::now();
+
+      } else {
+        t2 = t1;
+        t3 = t2;
+      }
+    }
+
+  }  // Free adjacency and candidate mapping.
+
+  const auto t4 = ProfileClock::now();
+
+  PrintProfile(
+      "static", K, use_filter, num_candidates,
+      t0, t1, t2, t3, t4, result);
+
+  return result;
 }

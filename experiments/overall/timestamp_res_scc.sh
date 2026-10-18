@@ -11,11 +11,13 @@ mkdir -p "$LOG_DIR"
 echo "Running WindowSCC RES..."
 
 graphs=(
-    "stackoverflow"
-    "reddit"
-    "btc-stream"
-    "bitcoin"
-    "wikipedia"
+   # "growth"
+   "youtube"
+#    "stackoverflow"
+#    "reddit"
+#    "btc-stream"
+#    "bitcoin"
+ #   "wikipedia"
 )
 
 for graph in "${graphs[@]}"; do

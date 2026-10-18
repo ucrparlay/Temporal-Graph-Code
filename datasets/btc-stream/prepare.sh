@@ -164,4 +164,19 @@ else
         "$KAIROS_SYMMETRIC_FILE"
 fi
 
+# Generate 10 k-core query parameters
+KCORE_K_FILE="$DATASET_PATH/kcore_k.txt"
+
+if [ -s "$KCORE_K_FILE" ]; then
+    echo "[Skip] $KCORE_K_FILE already exists."
+else
+    echo "[KCore] Computing full-graph max k and generating 10 values..."
+    python3 "$SCRIPT_DIR/../tools/generate_kcore_k.py" \
+        "$TIMESTAMP_TXT_FILE" \
+        -n 10 \
+        --seed 42 \
+        -o "$KCORE_K_FILE"
+fi
+
+
 echo "[Done] BTC-Stream dataset is ready."

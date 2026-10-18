@@ -409,17 +409,9 @@ class CSR {
               return t < e.temporal_info;
 
             });
-
-
-
         return static_cast<size_t>(hi - lo);
-
       }
-
     }
-
-
-
     return query(u, predicates).size();
 
   }
