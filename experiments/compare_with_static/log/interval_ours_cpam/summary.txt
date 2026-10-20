@@ -1,0 +1,136 @@
+CPAM log directory: /home/pinhuanw/Temporal-Graph-Code/experiments/compare_with_static/../overall/log/interval_ours_cpam
+BFS sources: 10
+Expected queries: 20
+Ratio = Total / Algorithm-only
+
+[1/7] Processing flickr-growth...
+  Queries=20.000000000
+  Warm extract=0.461868900s
+  BFS:
+    total=5.789198100s
+    extract=4.618689000s
+    algorithm=1.170509100s
+    ratio=4.946x
+  CC:
+    total=0.872554100s
+    extract=0.461868900s
+    algorithm=0.410685200s
+    ratio=2.125x
+  KCore:
+    total=4.585960600s
+    extract=0.461868900s
+    algorithm=4.124091700s
+    ratio=1.112x
+[2/7] Processing youtube-growth...
+  Queries=20.000000000
+  Warm extract=0.227171670s
+  BFS:
+    total=3.121186500s
+    extract=2.271716700s
+    algorithm=0.849469800s
+    ratio=3.674x
+  CC:
+    total=0.585516270s
+    extract=0.227171670s
+    algorithm=0.358344600s
+    ratio=1.634x
+  KCore:
+    total=1.581385470s
+    extract=0.227171670s
+    algorithm=1.354213800s
+    ratio=1.168x
+[3/7] Processing stackoverflow...
+  Queries=20.000000000
+  Warm extract=0.491366090s
+  BFS:
+    total=5.649352110s
+    extract=4.913660900s
+    algorithm=0.735691210s
+    ratio=7.679x
+  CC:
+    total=0.843199200s
+    extract=0.491366090s
+    algorithm=0.351833110s
+    ratio=2.397x
+  KCore:
+    total=2.996265390s
+    extract=0.491366090s
+    algorithm=2.504899300s
+    ratio=1.196x
+[4/7] Processing reddit-reply...
+  [Incomplete/OOM] Missing total summary fields.
+[5/7] Processing btc-stream...
+  Queries=20.000000000
+  Warm extract=1.101552300s
+  BFS:
+    total=12.758647870s
+    extract=11.015523000s
+    algorithm=1.743124870s
+    ratio=7.319x
+  CC:
+    total=2.264636400s
+    extract=1.101552300s
+    algorithm=1.163084100s
+    ratio=1.947x
+  KCore:
+    total=20.459040300s
+    extract=1.101552300s
+    algorithm=19.357488000s
+    ratio=1.057x
+[6/7] Processing bitcoin...
+  Queries=20.000000000
+  Warm extract=1.216580000s
+  BFS:
+    total=16.182034200s
+    extract=12.165800000s
+    algorithm=4.016234200s
+    ratio=4.029x
+  CC:
+    total=4.306411200s
+    extract=1.216580000s
+    algorithm=3.089831200s
+    ratio=1.394x
+  KCore:
+    total=13.587818000s
+    extract=1.216580000s
+    algorithm=12.371238000s
+    ratio=1.098x
+[7/7] Processing wikipedia...
+  [Incomplete/OOM] Missing total summary fields.
+
+================ CPAM BFS: Algorithm Only ================
+Dataset                  Total(s)     Extract(s)   Algorithm(s)        Ratio
+--------------------------------------------------------------------------------
+flickr-growth            5.789198       4.618689       1.170509       4.946x
+youtube-growth           3.121186       2.271717       0.849470       3.674x
+stackoverflow            5.649352       4.913661       0.735691       7.679x
+reddit-reply              OOM/N/A        OOM/N/A        OOM/N/A          N/A
+btc-stream              12.758648      11.015523       1.743125       7.319x
+bitcoin                 16.182034      12.165800       4.016234       4.029x
+wikipedia                 OOM/N/A        OOM/N/A        OOM/N/A          N/A
+
+================ CPAM CC: Algorithm Only ================
+Dataset                  Total(s)     Extract(s)   Algorithm(s)        Ratio
+--------------------------------------------------------------------------------
+flickr-growth            0.872554       0.461869       0.410685       2.125x
+youtube-growth           0.585516       0.227172       0.358345       1.634x
+stackoverflow            0.843199       0.491366       0.351833       2.397x
+reddit-reply              OOM/N/A        OOM/N/A        OOM/N/A          N/A
+btc-stream               2.264636       1.101552       1.163084       1.947x
+bitcoin                  4.306411       1.216580       3.089831       1.394x
+wikipedia                 OOM/N/A        OOM/N/A        OOM/N/A          N/A
+
+================ CPAM KCore Dec.: Algorithm Only ================
+Dataset                  Total(s)     Extract(s)   Algorithm(s)        Ratio
+--------------------------------------------------------------------------------
+flickr-growth            4.585961       0.461869       4.124092       1.112x
+youtube-growth           1.581385       0.227172       1.354214       1.168x
+stackoverflow            2.996265       0.491366       2.504899       1.196x
+reddit-reply              OOM/N/A        OOM/N/A        OOM/N/A          N/A
+btc-stream              20.459040       1.101552      19.357488       1.057x
+bitcoin                 13.587818       1.216580      12.371238       1.098x
+wikipedia                 OOM/N/A        OOM/N/A        OOM/N/A          N/A
+
+==================================================================
+[Done] CPAM algorithm-only totals and ratios calculated.
+No benchmarks were executed.

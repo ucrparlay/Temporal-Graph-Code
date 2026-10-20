@@ -365,158 +365,359 @@ inline CCResult StaticCC_LabelProp(const StaticGraph& SG) {
   return {std::move(ids), num_components, largest, iter};
 }
 
-inline CCResult StaticCC_Ligra(const StaticGraph& SG) {
-  const uintV n = SG.num_vertices();
 
-  if (n == 0) {
-    return {{}, 0, 0, 0};
-  }
+inline CCResult StaticCC_Ligra(
+    const StaticGraph& SG,
+    size_t threshold_graph_edges = 0) {
 
-  // A/B testing:
-  // false = original implementation
-  // true  = CSR high-degree parallel optimization
-  constexpr bool kEnableHighDegreeParallel = true;
+    const uintV n = SG.num_vertices();
 
-  // Only split very large CSR adjacency lists.
-  constexpr size_t kHighDegreeThreshold = 65536;
-  constexpr size_t kEdgeGrain = 4096;
+    if (n == 0) {
+        return {{}, 0, 0, 0};
+    }
 
-  // Same label initialization.
-  auto comp = parlay::tabulate<uintV>(
-      n, [](size_t i) {
-        return static_cast<uintV>(i);
-      });
+    constexpr uintV INVALID =
+        std::numeric_limits<uintV>::max();
 
-  // Same initial frontier.
-  auto frontier = parlay::tabulate<uintV>(
-      n, [](size_t i) {
-        return static_cast<uintV>(i);
-      });
+    // CSR high-degree parallel traversal.
+    constexpr size_t kHighDegreeThreshold = 65536;
+    constexpr size_t kEdgeGrain = 1000;
 
-  // Keep the original hashbag implementation.
-  hashbag<uintV> next_bag(
-      std::max<size_t>(static_cast<size_t>(n), 1));
+    // --------------------------------------------------------
+    // Hybrid switching threshold.
+    //
+    // When provided by the benchmark, use G.num_edges()
+    // to match TemporalEdgeMap's threshold.
+    //
+    // Fallback: calculate static graph edge count.
+    // --------------------------------------------------------
 
-  auto packed_frontier =
-      parlay::sequence<uintV>::uninitialized(n);
+    if (threshold_graph_edges == 0) {
+        auto degrees_all = parlay::tabulate<size_t>(
+            static_cast<size_t>(n),
+            [&](size_t i) {
+                return static_cast<size_t>(
+                    SG.degree(static_cast<uintV>(i)));
+            });
 
-  auto marked =
-      std::make_unique<std::atomic<uint8_t>[]>(n);
+        threshold_graph_edges =
+            parlay::reduce(degrees_all);
+    }
 
-  parlay::parallel_for(0, n, [&](size_t i) {
-    marked[i].store(0, std::memory_order_relaxed);
-  });
+    const size_t sparsity_threshold =
+        (threshold_graph_edges > 20)
+            ? threshold_graph_edges / 20
+            : 1;
 
-  int iterations = 0;
+    // --------------------------------------------------------
+    // Initialize component labels.
+    // --------------------------------------------------------
 
-  while (!frontier.empty()) {
-    ++iterations;
-
-    next_bag.clear();
-
-    // Same frontier mark reset.
-    parlay::parallel_for(
-        0, frontier.size(),
-        [&](size_t i) {
-          marked[frontier[i]].store(
-              0, std::memory_order_relaxed);
+    auto comp = parlay::tabulate<uintV>(
+        static_cast<size_t>(n),
+        [](size_t i) {
+            return static_cast<uintV>(i);
         });
 
-    // Sparse push, preserving the original
-    // asynchronous atomic-min semantics.
-    parlay::parallel_for(
-        0, frontier.size(),
-        [&](size_t i) {
-          const uintV u = frontier[i];
+    auto prev_comp =
+        parlay::sequence<uintV>(
+            static_cast<size_t>(n));
 
-          const uintV src_label =
-              __atomic_load_n(
-                  &comp[u], __ATOMIC_RELAXED);
+    // Same initial dense frontier as Temporal CC.
+    auto initial_dense =
+        parlay::sequence<uint8_t>(
+            static_cast<size_t>(n),
+            uint8_t{1});
 
-          const size_t degree = SG.degree(u);
-          if (degree == 0) return;
+    TemporalVertexSubset frontier =
+        TemporalVertexSubset::FromDense(
+            n,
+            static_cast<size_t>(n),
+            std::move(initial_dense));
 
-          const uintV* nbrs = SG.neighbors(u);
+    // --------------------------------------------------------
+    // Atomic update:
+    // Match TemporalCC_ligra::CC_F::updateAtomic.
+    // --------------------------------------------------------
 
-          // The original per-edge update logic.
-          auto process_edge = [&](size_t j) {
-            const uintV v = nbrs[j];
+    auto update_atomic =
+        [&](uintV s, uintV d) -> bool {
 
-            uintV old_label =
+        const uintV origID =
+            __atomic_load_n(
+                &comp[d],
+                __ATOMIC_RELAXED);
+
+        uintV cur = origID;
+
+        while (true) {
+            const uintV srcID =
                 __atomic_load_n(
-                    &comp[v], __ATOMIC_RELAXED);
+                    &comp[s],
+                    __ATOMIC_RELAXED);
 
-            while (src_label < old_label) {
-              if (__atomic_compare_exchange_n(
-                      &comp[v],
-                      &old_label,
-                      src_label,
-                      false,
-                      __ATOMIC_RELAXED,
-                      __ATOMIC_RELAXED)) {
-
-                if (marked[v].exchange(
-                        1,
-                        std::memory_order_relaxed) == 0) {
-                  next_bag.insert(v);
-                }
-
-                break;
-              }
+            if (srcID >= cur) {
+                return false;
             }
-          };
 
-          // CSR-specific optimization:
-          //
-          // Normal degree:
-          //   Sequential scan of contiguous neighbors.
-          //
-          // Extremely high degree:
-          //   Split the same contiguous neighbor array
-          //   into parallel chunks.
-          //
-          // Frontier and update semantics are unchanged.
-          if constexpr (kEnableHighDegreeParallel) {
-            if (degree >= kHighDegreeThreshold) {
-              parlay::parallel_for(
-                  0,
-                  degree,
-                  process_edge,
-                  kEdgeGrain);
-            } else {
-              for (size_t j = 0; j < degree; ++j) {
-                process_edge(j);
-              }
+            if (__atomic_compare_exchange_n(
+                    &comp[d],
+                    &cur,
+                    srcID,
+                    false,
+                    __ATOMIC_RELAXED,
+                    __ATOMIC_RELAXED)) {
+
+                return origID == prev_comp[d];
             }
-          } else {
-            for (size_t j = 0; j < degree; ++j) {
-              process_edge(j);
-            }
-          }
-        });
+        }
+    };
 
-    // Same next-frontier generation.
-    const size_t next_size =
-        next_bag.pack_into(
-            parlay::make_slice(packed_frontier));
+    // --------------------------------------------------------
+    // Main CC iteration.
+    // --------------------------------------------------------
 
-    frontier = parlay::tabulate<uintV>(
-        next_size,
-        [&](size_t i) {
-          return packed_frontier[i];
-        });
-  }
+    size_t rounds = 0;
 
-  return {
-      std::move(comp),
-      0,
-      0,
-      iterations
-  };
+    while (!frontier.isEmpty()) {
+        ++rounds;
+
+        // TemporalCC_ligra also converts frontier
+        // to sparse before updating prev_comp.
+        frontier.toSparse();
+
+        const size_t m =
+            frontier.numNonzeros();
+
+        // ----------------------------------------------------
+        // Snapshot previous labels for active vertices.
+        // ----------------------------------------------------
+
+        parlay::parallel_for(
+            0,
+            m,
+            [&](size_t i) {
+                const uintV u = frontier.vtx(i);
+
+                prev_comp[u] =
+                    __atomic_load_n(
+                        &comp[u],
+                        __ATOMIC_RELAXED);
+            });
+
+        // ----------------------------------------------------
+        // Compute frontier degrees.
+        // ----------------------------------------------------
+
+        auto degrees =
+            parlay::sequence<size_t>(m);
+
+        parlay::parallel_for(
+            0,
+            m,
+            [&](size_t i) {
+                const uintV u = frontier.vtx(i);
+
+                degrees[i] =
+                    static_cast<size_t>(
+                        SG.degree(u));
+            });
+
+        const size_t out_degrees =
+            parlay::reduce(degrees);
+
+        if (out_degrees == 0) {
+            break;
+        }
+
+        // Same switching formula as TemporalEdgeMap.
+        const bool is_dense =
+            (sparsity_threshold < m + out_degrees);
+
+        // ====================================================
+        // Dense mode
+        // ====================================================
+
+        if (is_dense) {
+
+            frontier.toDense();
+
+            auto next =
+                parlay::sequence<uint8_t>(
+                    static_cast<size_t>(n),
+                    uint8_t{0});
+
+            // Dense-forward:
+            // scan vertices, process active vertices only.
+            parlay::parallel_for(
+                0,
+                static_cast<size_t>(n),
+                [&](size_t ii) {
+
+                    const uintV u =
+                        static_cast<uintV>(ii);
+
+                    if (!frontier.isIn(u)) {
+                        return;
+                    }
+
+                    const size_t degree =
+                        SG.degree(u);
+
+                    if (degree == 0) {
+                        return;
+                    }
+
+                    const uintV* nbrs =
+                        SG.neighbors(u);
+
+                    auto process_edge =
+                        [&](size_t j) {
+
+                        const uintV v = nbrs[j];
+
+                        if (update_atomic(u, v)) {
+
+                            // Atomic bitmap write:
+                            // multiple threads may update v.
+                            __atomic_store_n(
+                                &next[v],
+                                uint8_t{1},
+                                __ATOMIC_RELAXED);
+                        }
+                    };
+
+                    if (degree >=
+                        kHighDegreeThreshold) {
+
+                        parlay::parallel_for(
+                            0,
+                            degree,
+                            process_edge,
+                            kEdgeGrain);
+
+                    } else {
+
+                        for (size_t j = 0;
+                             j < degree; ++j) {
+
+                            process_edge(j);
+                        }
+                    }
+                });
+
+            frontier =
+                TemporalVertexSubset::FromDense(
+                    n,
+                    std::move(next));
+
+        } else {
+
+            // =================================================
+            // Sparse mode
+            // =================================================
+
+            // Prefix sum of frontier degrees.
+            auto scan_result =
+                parlay::scan(degrees);
+
+            auto offsets =
+                std::move(scan_result.first);
+
+            const size_t out_edge_count =
+                scan_result.second;
+
+            auto out_edges =
+                parlay::sequence<uintV>::uninitialized(
+                    out_edge_count);
+
+            parlay::parallel_for(
+                0,
+                m,
+                [&](size_t i) {
+
+                    const uintV u =
+                        frontier.vtx(i);
+
+                    const size_t offset =
+                        offsets[i];
+
+                    const size_t degree =
+                        degrees[i];
+
+                    if (degree == 0) {
+                        return;
+                    }
+
+                    const uintV* nbrs =
+                        SG.neighbors(u);
+
+                    auto process_edge =
+                        [&](size_t j) {
+
+                        const uintV v = nbrs[j];
+
+                        uintV result = INVALID;
+
+                        if (update_atomic(u, v)) {
+                            result = v;
+                        }
+
+                        // One output slot per CSR edge.
+                        out_edges[offset + j] =
+                            result;
+                    };
+
+                    if (degree >=
+                        kHighDegreeThreshold) {
+
+                        parlay::parallel_for(
+                            0,
+                            degree,
+                            process_edge,
+                            kEdgeGrain);
+
+                    } else {
+
+                        for (size_t j = 0;
+                             j < degree; ++j) {
+
+                            process_edge(j);
+                        }
+                    }
+                });
+
+            // Keep successful updates.
+            auto next_sparse =
+                parlay::filter(
+                    out_edges,
+                    [&](uintV v) {
+                        return v != INVALID;
+                    });
+
+            frontier =
+                TemporalVertexSubset(
+                    n,
+                    std::move(next_sparse));
+        }
+    }
+
+    // Statistics computed separately by benchmark.
+    return {
+        std::move(comp),
+        0,
+        0,
+        static_cast<int>(rounds)
+    };
 }
 
-inline CCResult StaticCC_Ligra_Kernel(const StaticGraph& SG) {
-    return StaticCC_Ligra(SG);
+inline CCResult StaticCC_Ligra_Kernel(
+    const StaticGraph& SG,
+    size_t threshold_graph_edges = 0) {
+
+    return StaticCC_Ligra(
+        SG,
+        threshold_graph_edges);
 }
 
 // Full interface: kernel + component statistics.

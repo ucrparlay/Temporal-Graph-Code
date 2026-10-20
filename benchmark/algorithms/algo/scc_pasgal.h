@@ -39,7 +39,14 @@ namespace scc_detail {
     parlay::sequence<uintV> in_edges;
   };
   template <class GraphT, class EdgeT, class PredT>
-  DirectedCSR BuildDirectedCSR(const GraphT& G, const std::vector<PredT>& preds) {
+  DirectedCSR BuildDirectedCSR(
+      const GraphT& G,
+      const std::vector<PredT>& preds,
+      double* forward_extract_s = nullptr,
+      double* transpose_s = nullptr) {
+
+    if (forward_extract_s) *forward_extract_s = 0.0;
+    if (transpose_s) *transpose_s = 0.0;
     DirectedCSR H;
     H.n = G.num_vertices();
     H.m = 0;
@@ -52,11 +59,31 @@ namespace scc_detail {
 
     // TemporalGraph::extract_graph handles timestamp windows and the
     // container-specific fast path for interval Cover(t) where available.
+    // ----------------------------------------------------
+    // Stage 1: Forward CSR extraction (excluded from SCC).
+    // ----------------------------------------------------
+
+    auto extract_t0 = Clock::now();
+
     auto extracted = G.extract_graph(preds);
+
     H.n = extracted.n;
     H.m = extracted.m();
     H.out_offsets = std::move(extracted.offsets);
     H.out_edges = std::move(extracted.edges);
+
+    auto extract_t1 = Clock::now();
+
+    if (forward_extract_s) {
+      *forward_extract_s =
+          SecondsSince(extract_t0, extract_t1);
+    }
+
+    // ----------------------------------------------------
+    // Stage 2: Transpose CSR construction (charged to SCC).
+    // ----------------------------------------------------
+
+    auto transpose_t0 = Clock::now();
 
     // Count in-degrees directly from the flattened extracted edge array.
     // Reuse this buffer as atomic insertion cursors in the second pass.
@@ -104,6 +131,13 @@ namespace scc_detail {
         ++u;
       }
     }, 1);
+
+    auto transpose_t1 = Clock::now();
+
+    if (transpose_s) {
+      *transpose_s =
+          SecondsSince(transpose_t0, transpose_t1);
+    }
 
     return H;
   }

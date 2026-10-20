@@ -72,9 +72,9 @@ echo "[2/7] Running youtube-growth..."
     --warmup_rounds=1 \
     --bidirectional=false \
     --modes=temporal \
-    > "$LOG_DIR/youtube-growth.log" 2>&1
+    > "$LOG_DIR/youtube.log" 2>&1
 
-aggregate_scc "$LOG_DIR/youtube-growth.log"
+aggregate_scc "$LOG_DIR/youtube.log"
 
 echo "[2/6] Running StackOverflow..."
 "$BIN" \

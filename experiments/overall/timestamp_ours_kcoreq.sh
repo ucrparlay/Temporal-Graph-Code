@@ -24,7 +24,7 @@ if (( $# > 0 )); then
 else
     DATASETS=(
         #growth youtube stackoverflow 
-    reddit 
+   # reddit 
     btc-stream bitcoin wikipedia
     )
 fi

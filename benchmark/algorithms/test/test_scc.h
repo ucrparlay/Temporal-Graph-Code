@@ -46,57 +46,191 @@ inline void WarnIfSymmetrized(const char* tag) {
   }
 }
 
-// Static mode: build the directed window CSR once (untimed, reported as
-// extract_s), then run warmup+rounds of the selected engine on it.
-template <class GraphT, class EdgeT, class PredT>
-inline void RunStaticSCCBenchmarkImpl(const GraphT& G,
-                                      const std::vector<PredT>& preds,
-                                      const char* graph_type,
-                                      int32_t ts_start, int32_t ts_end) {
-  auto t0 = Clock::now();
-  auto H = scc_detail::BuildDirectedCSR<GraphT, EdgeT, PredT>(G, preds);
-  double extract_time = SecondsSince(t0, Clock::now());
-  std::cout << "[query_info] window_edges=" << H.m << "\n";
 
-  std::cout << "[static_scc] ts_window=[" << ts_start << "," << ts_end << "]"
-            << " impl=" << FLAGS_scc_impl
-            << " bidirectional=" << (FLAGS_bidirectional ? "true" : "false")
-            << " rounds=" << FLAGS_rounds
-            << " graph_type=" << graph_type << "\n";
+template <class GraphT, class EdgeT, class PredT>
+inline void RunStaticSCCBenchmarkImpl(
+    const GraphT& G,
+    const std::vector<PredT>& preds,
+    const char* graph_type,
+    int32_t ts_start,
+    int32_t ts_end) {
+
+  // ==========================================================
+  // Stage 1: Build forward + transpose CSR.
+  //
+  // The builder reports both stages separately:
+  //
+  //   forward_extract_s : excluded from SCC algorithm time
+  //   transpose_s       : included in SCC algorithm time
+  //
+  // The transpose is constructed once per window query.
+  // ==========================================================
+
+  double forward_extract_s = 0.0;
+  double transpose_s = 0.0;
+
+  auto H =
+      scc_detail::BuildDirectedCSR<GraphT, EdgeT, PredT>(
+          G,
+          preds,
+          &forward_extract_s,
+          &transpose_s);
+
+  std::cout
+      << "[query_info] window_edges=" << H.m
+      << "\n";
+
+  std::cout
+      << "[static_scc] ts_window=["
+      << ts_start << "," << ts_end << "]"
+      << " impl=" << FLAGS_scc_impl
+      << " bidirectional="
+      << (FLAGS_bidirectional ? "true" : "false")
+      << " rounds=" << FLAGS_rounds
+      << " graph_type=" << graph_type
+      << "\n";
+
   WarnIfSymmetrized("[static_scc]");
 
+  std::cout
+      << "[static_scc_preprocess]"
+      << " extract_s=" << forward_extract_s
+      << " transpose_s=" << transpose_s
+      << "\n";
+
+  // ==========================================================
+  // Optional correctness verification.
+  //
+  // Not included in timed SCC execution.
+  // ==========================================================
+
   if (FLAGS_scc_verify) {
-    auto ref = TemporalSCC_Tarjan<GraphT, EdgeT, PredT>(G, preds);
-    std::cout << "[static_scc] tarjan_components=" << ref.num_components
-              << " tarjan_largest=" << ref.largest_component << "\n";
+    auto ref =
+        TemporalSCC_Tarjan<GraphT, EdgeT, PredT>(
+            G, preds);
+
+    std::cout
+        << "[static_scc]"
+        << " tarjan_components=" << ref.num_components
+        << " tarjan_largest=" << ref.largest_component
+        << "\n";
   }
 
-  for (uint32_t w = 0; w < FLAGS_warmup_rounds; w++) {
+  // ==========================================================
+  // Warmup.
+  //
+  // The transpose has already been constructed.
+  // Warmup time is NOT included in the final average.
+  // ==========================================================
+
+  for (uint32_t w = 0;
+       w < FLAGS_warmup_rounds;
+       ++w) {
+
     double elapsed = 0.0;
+
     (void)RunSCCEngineOnce(H, &elapsed);
-    std::cout << "[static_scc] warmup=" << w << " time_s=" << elapsed << "\n";
+
+    std::cout
+        << "[static_scc]"
+        << " warmup=" << w
+        << " time_s=" << elapsed
+        << " pasgal_s=" << elapsed
+        << "\n";
   }
 
-  double total_time = 0.0;
-  size_t last_components = 0, last_largest = 0;
-  for (uint32_t r = 0; r < FLAGS_rounds; r++) {
-    double elapsed = 0.0;
-    auto [components, largest] = RunSCCEngineOnce(H, &elapsed);
-    total_time += elapsed;
+  // ==========================================================
+  // Timed PASGAL SCC rounds.
+  //
+  // Each timed round measures PASGAL SCC only.
+  //
+  // For reporting a single query's total algorithm cost:
+  //
+  //   transpose_s + PASGAL round time
+  //
+  // Component statistics remain outside the kernel timer.
+  // ==========================================================
+
+  double total_pasgal_time = 0.0;
+
+  size_t last_components = 0;
+  size_t last_largest = 0;
+
+  for (uint32_t r = 0;
+       r < FLAGS_rounds;
+       ++r) {
+
+    double pasgal_elapsed = 0.0;
+
+    auto [components, largest] =
+        RunSCCEngineOnce(H, &pasgal_elapsed);
+
+    total_pasgal_time += pasgal_elapsed;
+
     last_components = components;
     last_largest = largest;
-    std::cout << "[static_scc] round=" << r
-              << " components=" << components
-              << " largest_scc=" << largest
-              << " time_s=" << elapsed << "\n";
+
+    // Amortized per-query runtime:
+    // one transpose + one PASGAL SCC execution.
+    const double algorithm_elapsed =
+        transpose_s + pasgal_elapsed;
+
+    std::cout
+        << "[static_scc]"
+        << " round=" << r
+        << " components=" << components
+        << " largest_scc=" << largest
+        << " time_s=" << algorithm_elapsed
+        << " pasgal_s=" << pasgal_elapsed
+        << " transpose_s=" << transpose_s
+        << "\n";
   }
 
-  std::cout << "[static_scc] avg_time_s="
-            << (FLAGS_rounds > 0 ? total_time / FLAGS_rounds : 0.0)
-            << " components=" << last_components
-            << " largest_scc=" << last_largest
-            << " extract_s=" << extract_time << "\n";
+  // ==========================================================
+  // Final averages.
+  //
+  // avg_time_s = transpose + average PASGAL SCC
+  //
+  // extract_s is NOT included in avg_time_s.
+  // ==========================================================
+
+  const double avg_pasgal_s =
+      FLAGS_rounds > 0
+          ? total_pasgal_time /
+                static_cast<double>(FLAGS_rounds)
+          : 0.0;
+
+  const double avg_algorithm_s =
+      transpose_s + avg_pasgal_s;
+
+  const double avg_end_to_end_s =
+      forward_extract_s + avg_algorithm_s;
+
+  std::cout
+      << "[static_scc] avg_time_s="
+      << avg_algorithm_s
+
+      << " avg_pasgal_s="
+      << avg_pasgal_s
+
+      << " transpose_s="
+      << transpose_s
+
+      << " extract_s="
+      << forward_extract_s
+
+      << " end_to_end_s="
+      << avg_end_to_end_s
+
+      << " components="
+      << last_components
+
+      << " largest_scc="
+      << last_largest
+
+      << "\n";
 }
+
 
 // Temporal mode: window filter + directed CSR build + solve all inside the
 // timed region, comparable to the other temporal sections.

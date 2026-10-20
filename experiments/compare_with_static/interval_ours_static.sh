@@ -180,11 +180,13 @@ run_dataset() {
     echo "[$idx/$total] Finished $name: BFS=${bfs_ratio}x CC=${cc_ratio}x KCore=${kcore_ratio}x"
 }
 
-#run_dataset 1 5 "stackoverflow" "stackoverflow"
-run_dataset 2 5 "reddit-reply"  "reddit"
-#run_dataset 3 5 "btc-stream"    "btc-stream"
-#run_dataset 4 5 "bitcoin"       "bitcoin"
-#run_dataset 5 5 "wikipedia"     "wikipedia"
+run_dataset 1 7  "flickr-growth"        "growth"
+run_dataset 2 7  "youtube-growth"        "youtube"
+run_dataset 3 7 "stackoverflow" "stackoverflow"
+run_dataset 4 7 "reddit-reply"  "reddit"
+run_dataset 5 7 "btc-stream"   "btc-stream"
+run_dataset 6 7 "bitcoin"      "bitcoin"
+run_dataset 7 7 "wikipedia"    "wikipedia"
 
 echo
 echo "================ Temporal / Static ================"

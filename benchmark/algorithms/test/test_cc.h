@@ -159,9 +159,13 @@ void RunTimestampStaticCCBenchmark(
                "Consider using --bidirectional=true.\n";
     }
 
+    const size_t threshold_graph_edges = G.num_edges();
+
     auto run_cc = [&]() -> CCResult {
         if (is_ligra) {
-            return StaticCC_Ligra_Kernel(SG);
+            return StaticCC_Ligra_Kernel(
+                SG,
+                threshold_graph_edges);
         }
         return RunStaticCCImpl(SG);
     };
@@ -259,9 +263,13 @@ void RunIntervalStaticCCBenchmark(
                "Consider using --bidirectional=true.\n";
     }
 
+    const size_t threshold_graph_edges = G.num_edges();
+
     auto run_cc = [&]() -> CCResult {
         if (is_ligra) {
-            return StaticCC_Ligra_Kernel(SG);
+            return StaticCC_Ligra_Kernel(
+                SG,
+                threshold_graph_edges);
         }
         return RunStaticCCImpl(SG);
     };
