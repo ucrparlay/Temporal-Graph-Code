@@ -12,12 +12,13 @@ echo "Running WindowCC TSF..."
 
 graphs=(
 #    "growth"
-"youtube"
+#"youtube"
 #    "stackoverflow"
 #    "reddit"
  #   "btc-stream"
   #  "bitcoin"
    # "wikipedia"
+   "reference"
 )
 
 for graph in "${graphs[@]}"; do

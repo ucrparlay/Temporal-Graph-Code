@@ -84,12 +84,13 @@ run_dataset() {
     echo "[$idx/$total] Finished $name: BFS=$bfs_total s, CC=$cc_total s, KCore=$kcore_total s"
 }
 
-#run_dataset 1 7  "flickr-growth"        "growth"
-run_dataset 2 7  "youtube-growth"        "youtube"
-#run_dataset 3 7 "stackoverflow" "stackoverflow"
-#run_dataset 4 7 "reddit-reply"  "reddit"
-#run_dataset 5 7 "btc-stream"    "btc-stream"
-#run_dataset 6 7 "bitcoin"       "bitcoin"
-#run_dataset 7 7 "wikipedia"     "wikipedia"
+#run_dataset 1 8  "flickr-growth"        "growth"
+#run_dataset 2 8  "youtube-growth"        "youtube"
+#run_dataset 3 8 "stackoverflow" "stackoverflow"
+run_dataset 4 8 "reddit-reply"  "reddit"
+#run_dataset 5 8 "btc-stream"    "btc-stream"
+#run_dataset 6 8 "bitcoin"       "bitcoin"
+#run_dataset 7 8 "wikipedia"     "wikipedia"
+run_dataset 8 8 "reference"     "reference"
 
 echo "[Done] All datasets finished."

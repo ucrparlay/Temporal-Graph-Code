@@ -379,8 +379,8 @@ inline CCResult StaticCC_Ligra(
     constexpr uintV INVALID =
         std::numeric_limits<uintV>::max();
 
-    // CSR high-degree parallel traversal.
-    constexpr size_t kHighDegreeThreshold = 65536;
+    // Use a per-vertex inner parallel edge traversal, closer to the
+    // TemporalEdgeMap API (exact scheduling still depends on TGraph).
     constexpr size_t kEdgeGrain = 1000;
 
     // --------------------------------------------------------
@@ -393,15 +393,8 @@ inline CCResult StaticCC_Ligra(
     // --------------------------------------------------------
 
     if (threshold_graph_edges == 0) {
-        auto degrees_all = parlay::tabulate<size_t>(
-            static_cast<size_t>(n),
-            [&](size_t i) {
-                return static_cast<size_t>(
-                    SG.degree(static_cast<uintV>(i)));
-            });
-
-        threshold_graph_edges =
-            parlay::reduce(degrees_all);
+        // Static CSR already knows its number of edges.
+        threshold_graph_edges = SG.edges.size();
     }
 
     const size_t sparsity_threshold =
@@ -432,7 +425,6 @@ inline CCResult StaticCC_Ligra(
     TemporalVertexSubset frontier =
         TemporalVertexSubset::FromDense(
             n,
-            static_cast<size_t>(n),
             std::move(initial_dense));
 
     // --------------------------------------------------------
@@ -526,10 +518,6 @@ inline CCResult StaticCC_Ligra(
         const size_t out_degrees =
             parlay::reduce(degrees);
 
-        if (out_degrees == 0) {
-            break;
-        }
-
         // Same switching formula as TemporalEdgeMap.
         const bool is_dense =
             (sparsity_threshold < m + out_degrees);
@@ -587,23 +575,8 @@ inline CCResult StaticCC_Ligra(
                         }
                     };
 
-                    if (degree >=
-                        kHighDegreeThreshold) {
-
-                        parlay::parallel_for(
-                            0,
-                            degree,
-                            process_edge,
-                            kEdgeGrain);
-
-                    } else {
-
-                        for (size_t j = 0;
-                             j < degree; ++j) {
-
-                            process_edge(j);
-                        }
-                    }
+                    parlay::parallel_for(
+                        0, degree, process_edge, kEdgeGrain);
                 });
 
             frontier =
@@ -668,23 +641,8 @@ inline CCResult StaticCC_Ligra(
                             result;
                     };
 
-                    if (degree >=
-                        kHighDegreeThreshold) {
-
-                        parlay::parallel_for(
-                            0,
-                            degree,
-                            process_edge,
-                            kEdgeGrain);
-
-                    } else {
-
-                        for (size_t j = 0;
-                             j < degree; ++j) {
-
-                            process_edge(j);
-                        }
-                    }
+                    parlay::parallel_for(
+                        0, degree, process_edge, kEdgeGrain);
                 });
 
             // Keep successful updates.

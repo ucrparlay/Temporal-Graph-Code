@@ -417,13 +417,14 @@ print_summary() {
     echo "Ratio = Total / Algorithm-only"
     echo
 
-    run_dataset 1 7 "flickr-growth"
-    run_dataset 2 7 "youtube-growth"
-    run_dataset 3 7 "stackoverflow"
-    run_dataset 4 7 "reddit-reply"
-    run_dataset 5 7 "btc-stream"
-    run_dataset 6 7 "bitcoin"
-    run_dataset 7 7 "wikipedia"
+    run_dataset 1 8 "flickr-growth"
+    run_dataset 2 8 "youtube-growth"
+    run_dataset 3 8 "stackoverflow"
+    run_dataset 4 8 "reddit-reply"
+    run_dataset 5 8 "btc-stream"
+    run_dataset 6 8 "bitcoin"
+    run_dataset 7 8 "wikipedia"
+    run_dataset 8 8 "reference"
 
     print_summary \
         "CPAM BFS: Algorithm Only" \

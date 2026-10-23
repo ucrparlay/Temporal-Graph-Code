@@ -23,9 +23,9 @@ if (( $# > 0 )); then
     DATASETS=("$@")
 else
     DATASETS=(
-        #growth youtube stackoverflow 
-   # reddit 
-    btc-stream bitcoin wikipedia
+        growth youtube stackoverflow 
+    reddit 
+    btc-stream bitcoin wikipedia reference
     )
 fi
 

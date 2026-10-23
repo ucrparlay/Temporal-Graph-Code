@@ -239,17 +239,19 @@ run_dataset() {
 }
 
 #run_dataset 1 7  "flickr-growth"        "growth"
-sleep 10
-run_dataset 2 7  "youtube-growth"        "youtube"
-sleep 10
+#sleep 10
+#run_dataset 2 7  "youtube-growth"        "youtube"
+#sleep 10
 #run_dataset 3 7 "stackoverflow" "stackoverflow"
-sleep 10
+#sleep 10
 #run_dataset 4 7 "reddit-reply"  "reddit"
-sleep 10
+#sleep 10
 #run_dataset 5 7 "btc-stream"    "btc-stream"
 #sleep 10
 #run_dataset 6 7 "bitcoin"       "bitcoin"
 #sleep 10
 #run_dataset 7 7 "wikipedia"     "wikipedia"
+
+run_dataset 8 8 "reference"     "reference"
 
 echo "[Done] All datasets finished."

@@ -81,7 +81,7 @@ class CSR {
    if (degree > grain_size) {
      parlay::parallel_for(0, degree, [&](size_t j) {
        vis(j, edges[first + j]);
-     });
+     }, grain_size);
    } else {
      for (size_t j = 0; j < degree; ++j) {
        vis(j, edges[first + j]);
@@ -287,7 +287,84 @@ class CSR {
   }
 
     */
+  template <class Visitor>
+inline void for_each_parallel(
+    uintV u,
+    const std::vector<Predicate>& predicates,
+    Visitor&& vis) const {
 
+  constexpr size_t kGrain = 1000;
+  constexpr size_t kParallelThreshold = 2048;
+
+  const size_t first_index = offset[u];
+  const size_t last_index = offset[u + 1];
+
+  // Timestamp: binary search + parallel traversal.
+  if constexpr (std::is_same_v<TemporalType, Timestamp>) {
+    if (predicates.size() == 1 &&
+        predicates[0].kind() == PredicateKind::kBetween) {
+
+      const Timestamp lo_ts = predicates[0].lhs();
+      const Timestamp hi_ts = predicates[0].rhs();
+
+      auto first = edges.begin() + first_index;
+      auto last = edges.begin() + last_index;
+
+      auto lo = std::lower_bound(
+          first, last, lo_ts,
+          [](const Edge& e, const Timestamp& t) {
+            return e.temporal_info < t;
+          });
+
+      auto hi = std::upper_bound(
+          lo, last, hi_ts,
+          [](const Timestamp& t, const Edge& e) {
+            return t < e.temporal_info;
+          });
+
+      const size_t begin =
+          static_cast<size_t>(lo - edges.begin());
+      const size_t count =
+          static_cast<size_t>(hi - lo);
+
+      if (count >= kParallelThreshold) {
+        parlay::parallel_for(
+            0, count,
+            [&](size_t j) {
+              vis(edges[begin + j]);
+            },
+            kGrain);
+      } else {
+        for (size_t j = 0; j < count; ++j) {
+          vis(edges[begin + j]);
+        }
+      }
+      return;
+    }
+  }
+
+  // General predicate fallback.
+  // Also supports CSR<Weight, TimeInterval>.
+  const size_t degree = last_index - first_index;
+
+  auto process_edge = [&](size_t j) {
+    const Edge& e = edges[first_index + j];
+
+    if (predicates.empty() ||
+        MatchAllPredicates(predicates, e)) {
+      vis(e);
+    }
+  };
+
+  if (degree >= kParallelThreshold) {
+    parlay::parallel_for(
+        0, degree, process_edge, kGrain);
+  } else {
+    for (size_t j = 0; j < degree; ++j) {
+      process_edge(j);
+    }
+  }
+}
 
 
     parlay::sequence<Edge> query(uintV u,

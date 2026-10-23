@@ -688,165 +688,103 @@ static size_t StaticBFS_Serial(uintV source, const StaticGraph& SG) {
 }
 
 
-class StaticBFSLigraEngine {
- private:
-  using Word = uint64_t;
-  static constexpr uintV INVALID = std::numeric_limits<uintV>::max();
-  static constexpr size_t EDGE_GRAIN = 1024;
-  static constexpr size_t HIGH_DEGREE = 8192;
-
-  const StaticGraph& G;
-  const size_t n;
-  const size_t m;
-  const size_t words;
-  const bool symmetric_csr;
-
-  std::unique_ptr<std::atomic<Word>[]> visited;
-  std::unique_ptr<std::atomic<Word>[]> frontier_bits;
-  hashbag<uintV> next_bag;
-  parlay::sequence<uintV> packed_frontier;
-  parlay::sequence<uintV> nonisolated;
-  bool nonisolated_ready = false;
-
-  static size_t word_id(uintV u) { return static_cast<size_t>(u) >> 6; }
-  static Word bit(uintV u) { return Word{1} << (u & 63); }
-
-  bool was_visited(uintV v) const {
-    return (visited[word_id(v)].load(std::memory_order_relaxed) & bit(v)) != 0;
-  }
-  bool try_visit(uintV v) {
-    const Word mask = bit(v);
-    auto& w = visited[word_id(v)];
-    // Read first to avoid unnecessary contended RMWs (not relied on for correctness).
-    if (w.load(std::memory_order_relaxed) & mask) return false;
-    return (w.fetch_or(mask, std::memory_order_relaxed) & mask) == 0;
-  }
-  bool in_frontier(uintV u) const {
-    return (frontier_bits[word_id(u)].load(std::memory_order_relaxed) & bit(u)) != 0;
-  }
-  void build_frontier_bits(const parlay::sequence<uintV>& frontier) {
-    if (!frontier_bits) {
-      frontier_bits.reset(new std::atomic<Word>[std::max<size_t>(words, 1)]);
-    }
-    parlay::parallel_for(0, words, [&](size_t i) {
-      frontier_bits[i].store(0, std::memory_order_relaxed);
-    });
-    parlay::parallel_for(0, frontier.size(), [&](size_t i) {
-      const uintV u = frontier[i];
-      frontier_bits[word_id(u)].fetch_or(bit(u), std::memory_order_relaxed);
-    });
-  }
-  void prepare_nonisolated() {
-    if (nonisolated_ready) return;
-    auto vertices = parlay::tabulate<uintV>(n, [&](size_t i) {
-      return static_cast<uintV>(i);
-    });
-    nonisolated = parlay::filter(vertices, [&](uintV v) {
-      return G.degree(v) > 0;
-    });
-    nonisolated_ready = true;
-  }
-
+//
+// Adapt StaticGraph CSR to the interface expected by
+// TemporalBFS_LigraStyle / TemporalEdgeMap.
+//
+// No temporal filtering is needed: all CSR edges are active.
+//
+class StaticCSRTemporalAdapter {
  public:
-  explicit StaticBFSLigraEngine(const StaticGraph& graph,
-                                 bool symmetric_csr_input = true)
-      : G(graph),
-        n(graph.num_vertices()),
-        m(graph.edges.size()),
-        words((n + 63) / 64),
-        symmetric_csr(symmetric_csr_input),
-        visited(new std::atomic<Word>[std::max<size_t>(words, 1)]),
-        next_bag(std::max<size_t>(n, 1)),
-        packed_frontier(parlay::sequence<uintV>::uninitialized(n)) {}
+  struct Edge {
+    uintV v;
+  };
 
-  // Workspace is reused; calls to bfs() on the same engine must be serial.
-  // Includes the source in the reached count.
-  size_t bfs(uintV source) {
-    if (static_cast<size_t>(source) >= n) return 0;
+  struct Predicate {};
 
-    parlay::parallel_for(0, words, [&](size_t i) {
-      visited[i].store(0, std::memory_order_relaxed);
-    });
-    visited[word_id(source)].store(bit(source), std::memory_order_relaxed);
+  explicit StaticCSRTemporalAdapter(const StaticGraph& graph)
+      : G(graph) {}
 
-    parlay::sequence<uintV> frontier(1, source);
-    size_t reached = 1;
-    bool pull_mode = false;
-
-    while (!frontier.empty()) {
-      auto degrees = parlay::delayed_seq<size_t>(frontier.size(), [&](size_t i) {
-        return static_cast<size_t>(G.degree(frontier[i]));
-      });
-      const size_t frontier_edges = parlay::reduce(degrees);
-
-      // Same m/20 work-based trigger used by Temporal Ligra-style EdgeMap;
-      // minimum work and hysteresis prevent repeated tiny whole-graph pulls.
-      if (symmetric_csr && m > 0) {
-        if (!pull_mode) {
-          pull_mode = frontier_edges >= 4096 && frontier_edges > m / 20;
-        } else {
-          pull_mode = frontier_edges >= 2048 && frontier_edges > m / 40;
-        }
-      } else {
-        pull_mode = false;
-      }
-
-      parlay::sequence<uintV> next;
-      if (!pull_mode) {
-        // Temporal-style sparse edgeMap: a bit is set exactly once (atomic OR),
-        // and only the successful discoverer inserts the new vertex.
-        next_bag.clear();
-        parlay::parallel_for(0, frontier.size(), [&](size_t i) {
-          const uintV u = frontier[i];
-          const size_t degree = G.degree(u);
-          const uintV* nbrs = G.neighbors(u);
-          auto process_edge = [&](size_t j) {
-            uintV v = nbrs[j];
-            if (try_visit(v)) next_bag.insert(v);
-          };
-          if (degree >= HIGH_DEGREE && frontier.size() < 4096) {
-            parlay::parallel_for(0, degree, process_edge, EDGE_GRAIN);
-          } else {
-            for (size_t j = 0; j < degree; ++j) process_edge(j);
-          }
-        });
-        const size_t next_size = next_bag.pack_into(
-            parlay::make_slice(packed_frontier));
-        next = parlay::tabulate<uintV>(next_size, [&](size_t i) {
-          return packed_frontier[i];
-        });
-      } else {
-        // Requires undirected/symmetrized CSR. For each unvisited vertex v,
-        // check its in-neighbors (= out-neighbors in symmetric CSR) against
-        // a READ-ONLY bitmap of the CURRENT frontier. Do not test visited
-        // bits for neighbor membership: that would break BFS layering.
-        prepare_nonisolated();
-        build_frontier_bits(frontier);
-        auto candidates = parlay::tabulate<uintV>(nonisolated.size(),
-            [&](size_t i) {
-              const uintV v = nonisolated[i];
-              if (was_visited(v)) return INVALID;
-              const uintV* nbrs = G.neighbors(v);
-              const size_t degree = G.degree(v);
-              for (size_t j = 0; j < degree; ++j) {
-                if (in_frontier(nbrs[j])) {
-                  return try_visit(v) ? v : INVALID;
-                }
-              }
-              return INVALID;
-            });
-        next = parlay::filter(candidates, [&](uintV v) {
-          return v != INVALID;
-        });
-      }
-      reached += next.size();
-      frontier = std::move(next);
-    }
-    return reached;
+  uintV num_vertices() const {
+    return G.num_vertices();
   }
+
+  size_t num_edges() const {
+    return G.edges.size();
+  }
+
+  size_t raw_out_degree(uintV u) const {
+    return G.degree(u);
+  }
+
+  bool edge_matches(
+      const Edge&,
+      const std::vector<Predicate>&) const {
+    return true;
+  }
+
+  template <class F>
+  void parallel_for_each_raw_edge_indexed(
+      uintV u,
+      size_t grain_size,
+      F&& f) const {
+
+    const size_t degree = G.degree(u);
+    const uintV* neighbors = G.neighbors(u);
+
+    parlay::parallel_for(
+        0, degree,
+        [&](size_t j) {
+          Edge e{neighbors[j]};
+          f(j, e);
+        },
+        grain_size);
+  }
+
+  template <class F>
+  void for_each_edge_parallel(
+      uintV u,
+      const std::vector<Predicate>&,
+      F&& f) const {
+
+    const size_t degree = G.degree(u);
+    const uintV* neighbors = G.neighbors(u);
+
+    parlay::parallel_for(
+        0, degree,
+        [&](size_t j) {
+          Edge e{neighbors[j]};
+          f(e);
+        },
+        1000);
+  }
+
+ private:
+  const StaticGraph& G;
 };
 
-inline size_t StaticBFS_Ligra(uintV source, const StaticGraph& SG) {
-  StaticBFSLigraEngine engine(SG, /*symmetric_csr=*/true);
-  return engine.bfs(source);
-}
+
+// Static BFS uses exactly the same BFS algorithm and
+// frontier management as TemporalBFS_LigraStyle.
+//
+// The only difference is neighbor enumeration:
+// TemporalGraph -> timestamp/interval filtering
+// StaticGraph   -> direct CSR adjacency
+//
+class StaticBFSLigraEngine {
+ public:
+  explicit StaticBFSLigraEngine(const StaticGraph& SG)
+      : adapter_(SG) {}
+
+  size_t bfs(uintV source) {
+    return TemporalBFS_LigraStyle(
+        source,
+        adapter_,
+        predicates_,
+        true);
+  }
+
+ private:
+  StaticCSRTemporalAdapter adapter_;
+  std::vector<StaticCSRTemporalAdapter::Predicate> predicates_;
+};

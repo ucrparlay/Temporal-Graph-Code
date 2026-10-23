@@ -717,7 +717,24 @@ class IntervalTreeContainer {
       }
     }
   }
+  template <class Visitor>
+inline void for_each_parallel(
+    uintV u,
+    const std::vector<Predicate>& predicates,
+    Visitor&& vis) const {
 
+  if (!predicates.empty() &&
+      predicates[0].kind() == PredicateKind::kCover) {
+
+    for_each_cover_parallel(
+        u,
+        static_cast<uintT>(predicates[0].ts()),
+        std::forward<Visitor>(vis));
+    return;
+  }
+
+  for_each(u, predicates, std::forward<Visitor>(vis));
+}
   void ReadFromPbbsFile(const std::string& filename) {
     std::ifstream ifs(filename);
     if (!ifs)

@@ -45,7 +45,7 @@ aggregate_cc() {
 }
 
 
-echo "[1/7] Running flickr-growth..."
+echo "[1/8] Running flickr-growth..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=flickr-growth \
@@ -60,7 +60,7 @@ echo "[1/7] Running flickr-growth..."
 aggregate_cc "$LOG_DIR/flickr-growth.log"
 
 
-echo "[2/7] Running youtube-growth..."
+echo "[2/8] Running youtube-growth..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=youtube-growth \
@@ -74,7 +74,7 @@ echo "[2/7] Running youtube-growth..."
     > "$LOG_DIR/youtube.log" 2>&1
 aggregate_cc "$LOG_DIR/youtube.log"
 
-echo "[3/7] Running StackOverflow..."
+echo "[3/8] Running StackOverflow..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=stackoverflow \
@@ -90,7 +90,7 @@ echo "[3/7] Running StackOverflow..."
 aggregate_cc "$LOG_DIR/stackoverflow.log"
 
 
-echo "[4/7] Running Reddit-Reply..."
+echo "[4/8] Running Reddit-Reply..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=reddit-reply \
@@ -106,7 +106,7 @@ echo "[4/7] Running Reddit-Reply..."
 aggregate_cc "$LOG_DIR/reddit-reply.log"
 
 
-echo "[5/7] Running BTC-Stream..."
+echo "[5/8] Running BTC-Stream..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=btc-stream \
@@ -122,7 +122,7 @@ echo "[5/7] Running BTC-Stream..."
 aggregate_cc "$LOG_DIR/btc-stream.log"
 
 
-echo "[6/7] Running Bitcoin..."
+echo "[6/8] Running Bitcoin..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=bitcoin \
@@ -138,7 +138,7 @@ echo "[6/7] Running Bitcoin..."
 aggregate_cc "$LOG_DIR/bitcoin.log"
 
 
-echo "[7/7] Running Wikipedia..."
+echo "[7/8] Running Wikipedia..."
 "$BIN" \
     --graph_type=timestamp \
     --graph_name=wikipedia \
@@ -152,5 +152,20 @@ echo "[7/7] Running Wikipedia..."
     > "$LOG_DIR/wikipedia.log" 2>&1
 
 aggregate_cc "$LOG_DIR/wikipedia.log"
+
+echo "[8/8] Running Reference..."
+"$BIN" \
+    --graph_type=timestamp \
+    --graph_name=reference \
+    --input="$DATASET_DIR/reference/timestamp.bin" \
+    --format=bin \
+    --query_file="$DATASET_DIR/reference/timestamp_query.txt" \
+    --rounds=3 \
+    --warmup_rounds=1 \
+    --bidirectional=true \
+    --modes=temporal \
+    > "$LOG_DIR/reference.log" 2>&1
+
+aggregate_cc "$LOG_DIR/reference.log"
 
 echo "[Done] All datasets finished."
