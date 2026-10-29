@@ -9,7 +9,8 @@ LOG_DIR="$SCRIPT_DIR/log/timestamp_mcts_kcoreq"
 TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-5000}"
 DATASETS=(
     #growth 
-youtube stackoverflow reddit btc-stream bitcoin wikipedia)
+#youtube stackoverflow reddit btc-stream bitcoin wikipedia
+reference)
 
 MCTS_DIR="$SCRIPT_DIR/../../baselines/kcore/MCTS-Project"
 PHC_BIN="${PHC_BIN:-$MCTS_DIR/phc}"

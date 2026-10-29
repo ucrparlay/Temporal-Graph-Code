@@ -707,9 +707,9 @@ run_dataset 2 7 "youtube"  "youtube"
 run_dataset 3 7 "stackoverflow"   "stackoverflow"
 run_dataset 4 7 "reddit-reply"    "reddit"
 run_dataset 5 7 "btc-stream"      "btc-stream"
-#run_dataset 6 7 "bitcoin"         "bitcoin"
-#run_dataset 7 7 "wikipedia"       "wikipedia"
-#run_dataset 8 8 "reference"    "reference"
+run_dataset 6 7 "bitcoin"         "bitcoin"
+run_dataset 7 7 "wikipedia"       "wikipedia"
+run_dataset 8 8 "reference"    "reference"
 
 # ============================================================
 # Final summaries

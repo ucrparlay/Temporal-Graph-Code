@@ -470,6 +470,12 @@ class CenteredIntervalTree {
 
     BuildRec(intervals);
   }
+  size_t index_dynamic_bytes() const {
+    return nodes_.size() * sizeof(Node)
+         + start_edges_.size() * sizeof(Edge)
+         + end_edges_.size() * sizeof(Edge)
+         + leaf_edges_.size() * sizeof(Edge);
+}
 
   bool Empty() const { return nodes_.empty(); }
 
@@ -650,7 +656,22 @@ class IntervalTreeContainer {
   std::vector<PredicateKind> supported_predicates() const {
     return {PredicateKind::kCover, PredicateKind::kCustom};
   }
+  size_t index_size_bytes() const {
+    size_t bytes = 0;
 
+    // Per-vertex tree objects, including sequence metadata
+    bytes += trees_.size() * sizeof(CenteredIntervalTree<Edge>);
+
+    // Tree-presence flags
+    bytes += has_tree_.size() * sizeof(uint8_t);
+
+    // Dynamically stored tree nodes and edge copies
+    for (size_t u = 0; u < trees_.size(); ++u) {
+        bytes += trees_[u].index_dynamic_bytes();
+    }
+
+    return bytes;
+}
   size_t num_neighbors(uintV u,
                        const std::vector<Predicate>& predicates) const {
     size_t cnt = 0;

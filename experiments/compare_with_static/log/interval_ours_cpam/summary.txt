@@ -98,7 +98,23 @@ Ratio = Total / Algorithm-only
 [7/8] Processing wikipedia...
   [Incomplete/OOM] Missing total summary fields.
 [8/8] Processing reference...
-  [Missing] /home/pinhuanw/Temporal-Graph-Code/experiments/compare_with_static/../overall/log/interval_ours_cpam/reference.log
+  Queries=20.000000000
+  Warm extract=8.750233500s
+  BFS:
+    total=118.344951000s
+    extract=87.502335000s
+    algorithm=30.842616000s
+    ratio=3.837x
+  CC:
+    total=17.974417500s
+    extract=8.750233500s
+    algorithm=9.224184000s
+    ratio=1.949x
+  KCore:
+    total=40.200678500s
+    extract=8.750233500s
+    algorithm=31.450445000s
+    ratio=1.278x
 
 ================ CPAM BFS: Algorithm Only ================
 Dataset                  Total(s)     Extract(s)   Algorithm(s)        Ratio
@@ -110,7 +126,7 @@ reddit-reply              OOM/N/A        OOM/N/A        OOM/N/A          N/A
 btc-stream              15.162665      11.577883       3.584782       4.230x
 bitcoin                 18.767122      12.932346       5.834776       3.216x
 wikipedia                 OOM/N/A        OOM/N/A        OOM/N/A          N/A
-reference                     N/A            N/A            N/A          N/A
+reference              118.344951      87.502335      30.842616       3.837x
 
 ================ CPAM CC: Algorithm Only ================
 Dataset                  Total(s)     Extract(s)   Algorithm(s)        Ratio
@@ -122,7 +138,7 @@ reddit-reply              OOM/N/A        OOM/N/A        OOM/N/A          N/A
 btc-stream               2.558051       1.157788       1.400263       1.827x
 bitcoin                  4.139614       1.293235       2.846379       1.454x
 wikipedia                 OOM/N/A        OOM/N/A        OOM/N/A          N/A
-reference                     N/A            N/A            N/A          N/A
+reference               17.974418       8.750234       9.224184       1.949x
 
 ================ CPAM KCore Dec.: Algorithm Only ================
 Dataset                  Total(s)     Extract(s)   Algorithm(s)        Ratio
@@ -134,7 +150,7 @@ reddit-reply              OOM/N/A        OOM/N/A        OOM/N/A          N/A
 btc-stream              26.701196       1.157788      25.543408       1.045x
 bitcoin                 14.013399       1.293235      12.720164       1.102x
 wikipedia                 OOM/N/A        OOM/N/A        OOM/N/A          N/A
-reference                     N/A            N/A            N/A          N/A
+reference               40.200678       8.750234      31.450445       1.278x
 
 ==================================================================
 [Done] CPAM algorithm-only totals and ratios calculated.

@@ -971,6 +971,13 @@ class TGER {
   void DrawBSTDimension() { DrawHelper<BST_FIELD>(root_, 0, 'S'); }
 
   void DrawHeapDimension() { DrawHelper<HEAP_FIELD>(root_, 0, 'S'); }
+  uint64_t AllocatedBytes() const {
+  const uint64_t n = static_cast<uint64_t>(size_);
+
+  return sizeof(*this) +
+         n * sizeof(TGERNode<IntervalT>) +
+         n * sizeof(IntervalT);
+}
 
   // draw helper: in-order traversal
   template <std::size_t I = 0>

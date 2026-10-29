@@ -445,6 +445,74 @@ class TemporalGraphV2 {
     return ordering_predicate_;
   }
 
+  struct SpaceUsage {
+  uint64_t tger_bytes = 0;
+  uint64_t histogram_bytes = 0;
+  uint64_t map_bytes = 0;
+  uint64_t counters_bytes = 0;
+  uint64_t object_bytes = 0;
+
+  uint64_t indexed_out = 0;
+  uint64_t indexed_in = 0;
+
+  uint64_t TotalBytes() const {
+    return tger_bytes + histogram_bytes +
+           map_bytes + counters_bytes + object_bytes;
+  }
+};
+
+SpaceUsage GetSpaceUsage() const {
+  SpaceUsage s;
+
+  s.object_bytes = sizeof(*this);
+
+  // libstdc++-specific: includes RB-tree node metadata.
+  using TGERMapNode =
+      std::_Rb_tree_node<TGEREdges::value_type>;
+
+  using HistMapNode =
+      std::_Rb_tree_node<PerVertexDensityHist2D::value_type>;
+
+  s.map_bytes =
+      static_cast<uint64_t>(
+          in_edges_.size() + out_edges_.size()) *
+          sizeof(TGERMapNode) +
+      static_cast<uint64_t>(
+          in_hist2d_.size() + out_hist2d_.size()) *
+          sizeof(HistMapNode);
+
+  for (const auto& kv : out_edges_) {
+    if (kv.second) {
+      ++s.indexed_out;
+      s.tger_bytes += kv.second->AllocatedBytes();
+    }
+  }
+
+  for (const auto& kv : in_edges_) {
+    if (kv.second) {
+      ++s.indexed_in;
+      s.tger_bytes += kv.second->AllocatedBytes();
+    }
+  }
+
+  for (const auto& kv : out_hist2d_) {
+    if (kv.second) {
+      s.histogram_bytes += kv.second->SizeInBytes();
+    }
+  }
+
+  for (const auto& kv : in_hist2d_) {
+    if (kv.second) {
+      s.histogram_bytes += kv.second->SizeInBytes();
+    }
+  }
+
+  // Eight per-worker uintT arrays.
+  s.counters_bytes =
+      8ULL * __cilkrts_get_nworkers() * sizeof(uintT);
+
+  return s;
+}
   size_t MinDegreeCutoff() const {
     // Per-worker metrics entry.
     n_all_access_[__cilkrts_get_worker_number()] += 1;

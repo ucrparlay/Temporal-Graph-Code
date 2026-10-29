@@ -183,10 +183,11 @@ run_dataset() {
 #sleep 10
 #run_dataset 5 7 "btc-stream"    "btc-stream"
 #sleep 10
-run_dataset 6 7 "bitcoin"       "bitcoin"
+#run_dataset 6 7 "bitcoin"       "bitcoin"
 #sleep 10
 #run_dataset 7 7 "wikipedia"     "wikipedia"
-
+sleep 10
+run_dataset 6 7 "reference"       "reference"
 
 
 echo "[Done] All datasets finished."

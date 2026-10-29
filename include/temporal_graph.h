@@ -231,6 +231,9 @@ class TemporalGraph {
 
 
   size_t num_edges() const { return container_.num_edges(); }
+  size_t index_size_bytes() const {
+      return container_.index_size_bytes();
+  }
 
 
 

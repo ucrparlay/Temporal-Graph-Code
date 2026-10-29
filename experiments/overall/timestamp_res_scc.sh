@@ -12,12 +12,13 @@ echo "Running WindowSCC RES..."
 
 graphs=(
    # "growth"
-   "youtube"
+#   "youtube"
 #    "stackoverflow"
 #    "reddit"
 #    "btc-stream"
 #    "bitcoin"
- #   "wikipedia"
+    "wikipedia"
+# "reference"
 )
 
 for graph in "${graphs[@]}"; do

@@ -231,12 +231,11 @@ class DensityHistogram2D {
     std::cerr << "hist sum = " << *sum_ << std::endl;
   }
 
-  size_t SizeInBytes() {
-    size_t n_bytes = sizeof(n_bins_) + sizeof(sum_) + sizeof(x_start_) +
-                     sizeof(x_end_) + sizeof(y_start_) + sizeof(y_end_) +
-                     sizeof(x_axis_) + sizeof(y_axis_) + sizeof(hist2d_);
+  size_t SizeInBytes() const {
+    using Counter = accumulators::count<size_t, true>;
 
-    return n_bytes;
+    return sizeof(*this) +
+          hist2d_.size() * sizeof(Counter);
   }
 
   // NOTE: Should only be called by a single thread, and only once.

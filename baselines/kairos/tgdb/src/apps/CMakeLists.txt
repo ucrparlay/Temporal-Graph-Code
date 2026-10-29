@@ -134,6 +134,10 @@ ADD_EXECUTABLE(cc_cover cc_cover.cc)
 ADD_DEPENDENCIES(cc_cover ${DEPS})
 TARGET_LINK_LIBRARIES(cc_cover ${LIBS})
 
+ADD_EXECUTABLE(index_size index_size.cc)
+ADD_DEPENDENCIES(index_size ${DEPS})
+TARGET_LINK_LIBRARIES(index_size ${LIBS})
+
 # XXX: Testing this out for ordering predicates: triangle count.
 ADD_EXECUTABLE(temporaltriangle-hybrid TemporalTriangle-Hybrid_main.cc)
 ADD_DEPENDENCIES(temporaltriangle-hybrid ${DEPS})

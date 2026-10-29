@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <iomanip>
 #include <iostream>
@@ -27,13 +29,8 @@
 //   OuterMap : source vertex -> InnerMap
 //   InnerMap : active local edge ids for that source vertex
 //
-// The full temporal edges are kept once in immutable adj_[u].  An InnerMap key
-// j means adj_[u][j].
-//
 // History representation:
 //
-//   - Endpoint events are globally sorted by (time, u, delete-before-insert,
-//     local-edge-id).
 //   - Consecutive timestamp groups are packed into blocks containing at least
 //     TargetUpdatesPerBlock endpoint updates whenever possible.
 //   - A timestamp group is NEVER split across blocks.
@@ -41,12 +38,108 @@
 //     snapshot after the last timestamp in that block.
 //   - To answer Cover(t) inside a block, start from the previous checkpoint
 //     and batch-apply only the prefix of this block with time <= t.
-//
-// Build is truly block-batched: a block is NOT replayed timestamp-by-timestamp
-// to create its checkpoint.  All endpoint events in the block are reduced to
-// their net effect, grouped by source vertex, applied to inner CPAM trees in
-// parallel, and then installed into the outer CPAM tree with at most one
-// multi-delete and one multi-insert.
+
+// Exact, parallel-safe pointer identity deduplication without modifying CPAM.
+// A 4-KiB bitmap page covers a 256-KiB pointer-address range, assuming
+// at least 8-byte-aligned node allocations (true on x86-64 malloc/new).
+// Allocation is sparse: only address ranges with encountered nodes have pages.
+namespace cpam_index_size_detail {
+class ConcurrentPointerBitmap {
+  static constexpr std::size_t kFanout = 1024;
+  static constexpr unsigned kChunkShift = 18;  // 256 KiB address coverage
+
+  struct Table {
+    std::atomic<void*> child[kFanout];
+    Table() {
+      for (auto& x : child) x.store(nullptr, std::memory_order_relaxed);
+    }
+  };
+
+  struct alignas(64) BitmapPage {
+    std::atomic<std::uint64_t> bits[512];  // 512 * 64 = 32768 slots
+    BitmapPage() {
+      for (auto& x : bits) x.store(0, std::memory_order_relaxed);
+    }
+  };
+
+  Table root_;
+
+  static Table* ensure_table(std::atomic<void*>& slot) {
+    void* p = slot.load(std::memory_order_acquire);
+    if (!p) {
+      Table* fresh = new Table();
+      void* expected = nullptr;
+      if (slot.compare_exchange_strong(expected, fresh,
+                                       std::memory_order_release,
+                                       std::memory_order_acquire)) {
+        p = fresh;
+      } else {
+        delete fresh;
+        p = expected;
+      }
+    }
+    return static_cast<Table*>(p);
+  }
+
+  static BitmapPage* ensure_page(std::atomic<void*>& slot) {
+    void* p = slot.load(std::memory_order_acquire);
+    if (!p) {
+      BitmapPage* fresh = new BitmapPage();
+      void* expected = nullptr;
+      if (slot.compare_exchange_strong(expected, fresh,
+                                       std::memory_order_release,
+                                       std::memory_order_acquire)) {
+        p = fresh;
+      } else {
+        delete fresh;
+        p = expected;
+      }
+    }
+    return static_cast<BitmapPage*>(p);
+  }
+
+  static void destroy_children(Table* table, int level) {
+    for (auto& slot : table->child) {
+      void* p = slot.load(std::memory_order_relaxed);
+      if (!p) continue;
+      if (level == 0) {
+        delete static_cast<BitmapPage*>(p);
+      } else {
+        auto* subtree = static_cast<Table*>(p);
+        destroy_children(subtree, level - 1);
+        delete subtree;
+      }
+    }
+  }
+
+ public:
+  ConcurrentPointerBitmap() = default;
+  ConcurrentPointerBitmap(const ConcurrentPointerBitmap&) = delete;
+  ConcurrentPointerBitmap& operator=(const ConcurrentPointerBitmap&) = delete;
+  ~ConcurrentPointerBitmap() { destroy_children(&root_, 4); }
+
+  bool mark_first(const void* ptr) {
+    const auto address = reinterpret_cast<std::uintptr_t>(ptr);
+    // CPAM node allocations are aligned on the target x86-64 platform.
+    assert(ptr != nullptr && (address & 7) == 0);
+
+    // 5 radix steps * 10 bits cover all 64-bit user addresses.
+    const std::uintptr_t chunk = address >> kChunkShift;
+    Table* table = &root_;
+    for (int level = 4; level > 0; --level) {
+      const std::size_t i = (chunk >> (10 * level)) & 1023ULL;
+      table = ensure_table(table->child[i]);
+    }
+    auto* page = ensure_page(table->child[chunk & 1023ULL]);
+    const std::size_t slot = (address & ((1ULL << kChunkShift) - 1)) >> 3;
+    const std::uint64_t mask = 1ULL << (slot & 63);
+    const auto previous =
+        page->bits[slot >> 6].fetch_or(mask, std::memory_order_relaxed);
+    return (previous & mask) == 0;
+  }
+};
+}  // namespace cpam_index_size_detail
+
 template <typename WeightType, typename TemporalType = TimeInterval,
           size_t InnerBlockSize = 256, size_t OuterBlockSize = 32>
 class CPAMContainer {
@@ -262,6 +355,67 @@ class CPAMContainer {
       });
     }
   }
+  // Exact retained CPAM index size, excluding adj_. Read-only, no CPAM edits.
+  // Each live node pointer is counted once across all persistent checkpoints.
+  size_t index_size_bytes() const {
+    using OuterTree = typename OuterMap::Tree;
+    using InnerTree = typename InnerMap::Tree;
+
+    cpam_index_size_detail::ConcurrentPointerBitmap seen;
+
+    auto visit_inner = [&](auto&& self, typename InnerMap::node* p) -> size_t {
+      if (!p || !seen.mark_first(p)) return 0;
+      if (InnerTree::is_compressed(p)) {
+        return InnerTree::cast_to_compressed(p)->size_in_bytes;
+      }
+      auto* r = InnerTree::cast_to_regular(p);
+      return sizeof(typename InnerTree::regular_node)
+           + self(self, r->lc) + self(self, r->rc);
+    };
+
+    auto visit_outer = [&](auto&& self, typename OuterMap::node* p) -> size_t {
+      if (!p || !seen.mark_first(p)) return 0;
+      if (OuterTree::is_compressed(p)) {
+        auto* c = OuterTree::cast_to_compressed(p);
+        size_t sum = c->size_in_bytes;
+        OuterTree::iterate_seq(p, [&](const auto& entry) {
+          const auto& inner = std::get<1>(entry);
+          sum += visit_inner(visit_inner, inner.root);
+        });
+        return sum;
+      }
+
+      auto* r = OuterTree::cast_to_regular(p);
+      const auto& entry = OuterTree::get_entry(p);
+      const auto& inner = std::get<1>(entry);
+      size_t sum = sizeof(typename OuterTree::regular_node)
+                 + visit_inner(visit_inner, inner.root);
+
+      // Fork only for large outer subtrees. This avoids creating huge numbers
+      // of tiny tasks, while parallelizing the first large checkpoint too.
+      if (OuterTree::size(p) >= 32768) {
+        size_t left = 0, right = 0;
+        parlay::par_do(
+            [&] { left = self(self, r->lc); },
+            [&] { right = self(self, r->rc); });
+        return sum + left + right;
+      }
+      return sum + self(self, r->lc) + self(self, r->rc);
+    };
+
+    // Multiple checkpoint roots can be scanned concurrently. CAS/atomic
+    // bitmaps prevent both double counting and duplicate subtree traversal.
+    parlay::sequence<size_t> checkpoint_bytes(blocks_.size(), 0);
+    parlay::parallel_for(0, blocks_.size(), [&](size_t i) {
+      checkpoint_bytes[i] = visit_outer(visit_outer, blocks_[i].checkpoint.root);
+    }, 1);
+
+    // Event and block arrays: preserve the original .size() accounting policy.
+    size_t bytes = events_.size() * sizeof(Event)
+                 + blocks_.size() * sizeof(Block);
+    for (size_t b : checkpoint_bytes) bytes += b;
+    return bytes;
+  }
   template <class Visitor>
   void for_each(uintV u, const std::vector<Predicate>& predicates,
                 Visitor&& vis) const {
@@ -377,21 +531,12 @@ inline void for_each_parallel(
       offsets[uu] = std::get<1>(entry).size();
     });
     const auto T_degree = TimerClock::now();
-    // ------------------------------------------------------------
-    // 3. In-place exclusive scan.
-    //
-    //    parlay::scan_inplace() returns the total reduction and replaces the
-    //    input range with its exclusive prefix sums.  This removes the separate
-    //    prefix sequence and the n-element prefix->offsets copy.
-    // ------------------------------------------------------------
+
     auto degree_slice =
         parlay::make_slice(offsets.begin(), offsets.begin() + nn);
     const size_t total_edges = parlay::scan_inplace(degree_slice);
     offsets[nn] = total_edges;
     const auto T_scan = TimerClock::now();
-    // ------------------------------------------------------------
-    // 4. Fill CSR.
-    // ------------------------------------------------------------
     edges = parlay::sequence<uintV>::uninitialized(total_edges);
     uintV* const out_edges = edges.data();
     constexpr size_t kFillParallelThreshold = 512;

@@ -65,11 +65,12 @@ class CSR {
   size_t num_edges() const { return edges.size(); }
 
   size_t out_degree(uintV u) const {
-
-    return static_cast<size_t>(offset[u + 1] - offset[u]);
-
-}
-
+      return static_cast<size_t>(offset[u + 1] - offset[u]);
+  }
+  // Auxiliary index size in bytes (excluding raw edge storage).
+  size_t index_size_bytes() const {
+      return offset.size() * sizeof(uintV);
+  }
 
 
   // Zero-copy raw CSR traversal for TemporalEdgeMapSparse.
