@@ -4,6 +4,7 @@ build/
 .cache
 logs*
 dataset/
+*/log/
 #*.txt
 benchmark/Temporal-k-Core-Query-Project/Time-Range-Temporal-k-Core-Query/
 *.png
