@@ -77,3 +77,6 @@ target_link_libraries(run_kcore_query gflags::gflags)
 
 add_executable(index_size index_size_ours.cpp)
 target_link_libraries(index_size gflags::gflags)
+
+add_executable(run_pc run_pc.cpp)
+target_link_libraries(run_pc gflags::gflags)

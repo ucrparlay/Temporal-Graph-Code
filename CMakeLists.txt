@@ -145,6 +145,7 @@ set(KCORE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/kcore/KCore/kcore.cpp)
 
 add_subdirectory(benchmark)
 add_subdirectory(examples)
+add_subdirectory(baselines)
 
 enable_testing()
 

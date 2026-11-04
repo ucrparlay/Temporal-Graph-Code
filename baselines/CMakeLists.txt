@@ -1,0 +1,56 @@
+
+# ============================================================
+# AM-tree PC baselines (GCC 14, C++20, serial)
+# ============================================================
+
+set(AMTREE_CXX
+    "/opt/rh/gcc-toolset-14/root/usr/bin/g++"
+)
+
+set(AMTREE_ROOT
+    "${PROJECT_SOURCE_DIR}/third_party/AM-tree"
+)
+
+set(AMTREE_SRC
+    "${CMAKE_CURRENT_SOURCE_DIR}/am-tree/am_tree_pc.cpp"
+)
+
+if(NOT EXISTS "${AMTREE_CXX}")
+    message(FATAL_ERROR "GCC 14 not found: ${AMTREE_CXX}")
+endif()
+
+foreach(model IN ITEMS timestamp interval)
+
+    string(TOUPPER "${model}" MODEL_UPPER)
+
+    set(AMTREE_BIN
+        "${CMAKE_CURRENT_BINARY_DIR}/am_tree_pc_${model}"
+    )
+
+    add_custom_command(
+        OUTPUT "${AMTREE_BIN}"
+
+        COMMAND "${AMTREE_CXX}"
+            -std=c++20
+            -O3
+            -march=native
+            -DPERSISTENT
+            "-DPC_MODEL_${MODEL_UPPER}"
+            "-I${AMTREE_ROOT}"
+            "${AMTREE_SRC}"
+            -o "${AMTREE_BIN}"
+
+        DEPENDS
+            "${AMTREE_SRC}"
+            "${AMTREE_ROOT}/am_tree_lazy.h"
+            "${AMTREE_ROOT}/am_tree_strict.h"
+
+        COMMENT "Building AM-tree PC (${model}) with GCC 14"
+        VERBATIM
+    )
+
+    add_custom_target(am_tree_pc_${model} ALL
+        DEPENDS "${AMTREE_BIN}"
+    )
+
+endforeach()

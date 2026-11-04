@@ -21,6 +21,7 @@ KAIROS_CONVERTER="$KAIROS_TOOLS_DIR/wghTemporalSNAPtoAdj"
 KAIROS_SNAP_FILE="$DATASET_PATH/interval.txt.snap"
 KAIROS_LIGRA_FILE="$KAIROS_SNAP_FILE.ligra"
 KAIROS_SYMMETRIC_FILE="$KAIROS_SNAP_FILE.ligra.symmetric"
+PC_PAIRS_FILE="$DATASET_PATH/pc_pairs.txt"
 
 mkdir -p "$DATASET_PATH"
 
@@ -175,6 +176,18 @@ else
         -n 10 \
         --seed 42 \
         -o "$KCORE_K_FILE"
+fi
+
+# Generate 100 random vertex pairs for PC queries
+if [ -s "$PC_PAIRS_FILE" ]; then
+    echo "[Skip] $PC_PAIRS_FILE already exists."
+else
+    echo "[PC] Generating 10000 random vertex pairs..."
+    python3 "$SCRIPT_DIR/../tools/generate_pc_pairs.py" \
+        "$TIMESTAMP_TXT_FILE" \
+        -n 10000 \
+        --seed 42 \
+        -o "$PC_PAIRS_FILE"
 fi
 
 echo "[Done] Wikipedia dataset is ready."
