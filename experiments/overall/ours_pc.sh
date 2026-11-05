@@ -28,8 +28,8 @@ export PARLAY_NUM_THREADS="$PC_NUM_THREADS"
 # ============================================================
 
 MODELS=(
-    timestamp
-    # interval
+    #timestamp
+     interval
 )
 
 # ============================================================

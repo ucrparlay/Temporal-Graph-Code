@@ -54,3 +54,5 @@ foreach(model IN ITEMS timestamp interval)
     )
 
 endforeach()
+
+add_executable(oec_pc oec_forest/oec_pc.cpp)

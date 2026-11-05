@@ -37,3 +37,6 @@
 #[submodule "baselines/Querying-Cohesive-Subgraphs-in-Temporal-Graphs"]
 #	path = baselines/Querying-Cohesive-Subgraphs-in-Temporal-Graphs
 #	url = https://github.com/blue-fox-maker/Querying-Cohesive-Subgraphs-in-Temporal-Graphs.git
+[submodule "third_party/oec_forest"]
+	path = third_party/oec_forest
+	url = https://github.com/Stress-Puppy/Historical-Connectivity-Query.git
