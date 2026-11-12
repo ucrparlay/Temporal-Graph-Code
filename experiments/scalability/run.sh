@@ -26,12 +26,13 @@ THREADS=(
     1 2 4 8 16 24 32 48 64 96 128 192
 )
 
+
+
 APPS=(
-    timestamp_cc
-    timestamp_scc
-    timestamp_kcoreq
-    interval_it
-    interval_cpam
+        timestamp_pc #timestamp_cc timestamp_scc timestamp_kcoreq
+        interval_pc_it 
+        #interval_pc_cpam interval_it
+         #interval_cpam
 )
 
 ROUNDS=3
@@ -41,6 +42,8 @@ CPAM_ROUNDS=1
 CPAM_WARMUP=0
 
 NUM_SOURCES=10
+# PC: 10,000 pairs per temporal window, from each dataset's pc_pairs.txt.
+# The PC executable controls its own query-repeat count.
 
 KCORE_IMPL=auto
 KCORE_SAMPLE_SLACK=4096
@@ -59,7 +62,10 @@ LOG_DIR="$(realpath "$LOG_DIR")"
 RAW="$LOG_DIR/raw.csv"
 SUMMARY="$LOG_DIR/speedup.csv"
 
-printf 'dataset,threads,app,metric,seconds,status,log\n' > "$RAW"
+# Initialize once; never wipe prior results on script startup.
+if [[ ! -f "$RAW" ]]; then
+    printf 'dataset,threads,app,metric,seconds,status,log\n' > "$RAW"
+fi
 
 name_of() {
     case "$1" in
@@ -79,9 +85,48 @@ record() {
     local status="$6"
     local log="$7"
 
-    printf '%s,%s,%s,%s,%s,%s,%s\n' \
-        "$dataset" "$p" "$app" "$metric" \
-        "$seconds" "$status" "$log" >> "$RAW"
+    # Upsert by (dataset, threads, app, metric) using an atomic file replace.
+    # Failed re-runs preserve any previous successful measurement.
+    python3 - "$RAW" "$dataset" "$p" "$app" "$metric" \
+        "$seconds" "$status" "$log" <<'PY_UPSERT'
+import csv
+import os
+import sys
+import tempfile
+
+path, dataset, threads, app, metric, seconds, status, log = sys.argv[1:]
+fields = ["dataset", "threads", "app", "metric", "seconds", "status", "log"]
+key = (dataset, threads, app, metric)
+new = dict(zip(fields, (dataset, threads, app, metric, seconds, status, log)))
+
+with open(path, newline="") as f:
+    reader = csv.DictReader(f)
+    if reader.fieldnames != fields:
+        raise SystemExit(f"Unexpected CSV header: {reader.fieldnames}")
+    rows = list(reader)
+
+# Preserve a known-good result if a subsequent run fails.
+old_success = any(
+    tuple(r[c] for c in fields[:4]) == key and r["status"] == "ok"
+    for r in rows
+)
+if status != "ok" and old_success:
+    raise SystemExit(0)
+
+rows = [r for r in rows if tuple(r[c] for c in fields[:4]) != key]
+rows.append(new)
+
+fd, tmp = tempfile.mkstemp(prefix=".raw_", suffix=".csv", dir=os.path.dirname(path))
+try:
+    with os.fdopen(fd, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+    os.replace(tmp, path)
+finally:
+    if os.path.exists(tmp):
+        os.unlink(tmp)
+PY_UPSERT
 
     printf '    %-8s %-12s %s\n' \
         "$metric" "$status" "${seconds:-N/A}"
@@ -104,6 +149,60 @@ sum_metric() {
             printf "%.9f %d\n", sum, n
         }
     ' "$file"
+}
+
+# PC runner emits one [query_summary] (or [pc_total]) line.
+# For the static CPAM variant, retain extraction overhead, consistent with
+# the existing interval_cpam workload and the overall-performance table.
+# For temporal / IT variants, use PC algorithm time, without extraction.
+parse_pc() {
+    local file="$1" p="$2" dataset="$3" app="$4" mode="$5"
+    local output
+    if output="$(awk -v want_mode="$mode" '
+        function field(key,    j,a) {
+            for (j=2;j<=NF;j++) {
+                split($j,a,"=")
+                if (a[1]==key) return a[2]
+            }
+            return ""
+        }
+        $1=="[query_summary]" || $1=="[pc_total]" {
+            line_mode=field("mode")
+            if (line_mode!="" && line_mode!=want_mode) next
+            q=field("num_queries")
+            if (q=="" || q+0<=0) next
+            if (want_mode=="static") {
+                t=field("total_with_extract_s")
+                if (t=="") {
+                    alg=field("query_median_sum_s")
+                    ex=field("extract_total_s")
+                    if (alg!="" && ex!="") t=alg+ex
+                }
+            } else {
+                t=field("query_median_sum_s")
+                if (t=="") t=field("temporal_median_sum_s")
+                if (t=="") t=field("temporal_total_query_s")
+            }
+            if (t!="" && t+0>0) {
+                result=t
+                queries=q
+                found=1
+                # Prefer query_summary over pc_total when both are present.
+                if ($1=="[query_summary]") summary=1
+            }
+        }
+        END {
+            if (!found) exit 2
+            printf "%.9f %s\n", result, queries
+        }
+    ' "$file")"; then
+        local value n
+        read -r value n <<< "$output"
+        record "$dataset" "$p" "$app" pc "$value" ok "$file"
+        echo "[parsed] queries=$n pc_s=$value mode=$mode" >> "$file"
+    else
+        record "$dataset" "$p" "$app" pc "" parse_error "$file"
+    fi
 }
 
 parse_timestamp() {
@@ -355,10 +454,13 @@ run_one() {
 
     case "$app" in
 
-        timestamp_cc|timestamp_scc|timestamp_kcoreq)
+        timestamp_pc|timestamp_cc|timestamp_scc|timestamp_kcoreq)
             input="$dir/timestamp.bin"
 
             case "$app" in
+                timestamp_pc)
+                    b="$BIN_DIR/run_pc"
+                    ;;
                 timestamp_cc)
                     b="$BIN_DIR/run_cc"
                     ;;
@@ -381,6 +483,10 @@ run_one() {
                 --modes=temporal
             )
 
+            if [[ "$app" == timestamp_pc ]]; then
+                args+=(--pc_pairs_file="$dir/pc_pairs.txt")
+            fi
+
             if [[ "$app" == timestamp_scc ]]; then
                 args+=(--bidirectional=false)
             else
@@ -396,9 +502,13 @@ run_one() {
             fi
             ;;
 
-        interval_it|interval_cpam)
+        interval_pc_it|interval_pc_cpam|interval_it|interval_cpam)
             input="$dir/interval.bin"
-            b="$BIN_DIR/run"
+            if [[ "$app" == interval_pc_* ]]; then
+                b="$BIN_DIR/run_pc"
+            else
+                b="$BIN_DIR/run"
+            fi
 
             queries="$(paste -sd, "$dir/interval_query.txt")"
 
@@ -414,12 +524,28 @@ run_one() {
                 --bidirectional=true
             )
 
-            if [[ "$app" == interval_it ]]; then
+            if [[ "$app" == interval_pc_it || "$app" == interval_pc_cpam ]]; then
+                # The dedicated PC executable uses a query_file, not
+                # --ts_start_seq / --ts_end_seq / --sources_file.
+                args=(
+                    --graph_type=interval
+                    --graph_name="$name"
+                    --input="$input"
+                    --format=bin
+                    --query_file="$dir/interval_query.txt"
+                    --pc_pairs_file="$dir/pc_pairs.txt"
+                )
+            fi
+
+            if [[ "$app" == interval_it || "$app" == interval_pc_it ]]; then
                 args+=(
                     --rounds="$ROUNDS"
                     --warmup_rounds="$WARMUP_ROUNDS"
                     --interval_container=interval_tree
                 )
+                if [[ "$app" == interval_pc_it ]]; then
+                    args+=(--modes=temporal)
+                fi
             else
                 args+=(
                     --rounds="$CPAM_ROUNDS"
@@ -450,6 +576,10 @@ run_one() {
 
     if [[ "$app" == timestamp_kcoreq ]]; then
         [[ -s "$dir/kcore_k.txt" ]] || return 3
+    fi
+
+    if [[ "$app" == timestamp_pc || "$app" == interval_pc_* ]]; then
+        [[ -s "$dir/pc_pairs.txt" ]] || return 3
     fi
 
     prefix=()
@@ -501,6 +631,12 @@ run_one() {
     fi
 
     case "$app" in
+        timestamp_pc|interval_pc_it)
+            parse_pc "$log" "$p" "$dataset" "$app" temporal
+            ;;
+        interval_pc_cpam)
+            parse_pc "$log" "$p" "$dataset" "$app" static
+            ;;
         timestamp_cc)
             parse_timestamp \
                 "$log" "$p" "$dataset" "$app" \
@@ -553,7 +689,10 @@ for r in rows:
 
     groups[key][int(r["threads"])] = float(r["seconds"])
 
-with open(dst, "w", newline="") as f:
+import os
+import tempfile
+fd, tmp = tempfile.mkstemp(prefix=".speedup_", suffix=".csv", dir=os.path.dirname(dst))
+with os.fdopen(fd, "w", newline="") as f:
     writer = csv.writer(f)
 
     writer.writerow([
@@ -581,6 +720,7 @@ with open(dst, "w", newline="") as f:
                 f"{seconds:.9f}",
                 f"{speedup:.6f}" if speedup is not None else "",
             ])
+os.replace(tmp, dst)
 
 print("\n========== Current Speedup ==========")
 
@@ -645,6 +785,9 @@ for dataset in "${DATASETS[@]}"; do
                 echo "[FAILED] $dataset $app threads=$p"
 
                 case "$app" in
+                    timestamp_pc|interval_pc_*)
+                        metrics=(pc)
+                        ;;
                     interval_*)
                         metrics=(bfs cc kcore)
                         ;;

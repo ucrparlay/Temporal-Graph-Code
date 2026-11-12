@@ -18,18 +18,17 @@ LOG_DIR="${PC_LOG_DIR:-$SCRIPT_DIR/log/ours_pc}"
 PC_MODES="${PC_MODES:-temporal,static}"
 PC_ROUNDS="${PC_ROUNDS:-5}"
 PC_WARMUP="${PC_WARMUP:-1}"
-PC_NUM_THREADS="${PC_NUM_THREADS:-96}"
 PC_SAVE_ANSWERS="${PC_SAVE_ANSWERS:-1}"
 
-export PARLAY_NUM_THREADS="$PC_NUM_THREADS"
 
 # ============================================================
 # Models
 # ============================================================
 
 MODELS=(
-    #timestamp
-     interval
+    timestamp
+ #   interval
+#    interval_cpam
 )
 
 # ============================================================
@@ -37,14 +36,14 @@ MODELS=(
 # ============================================================
 
 DATASETS=(
-    growth
+#    growth
     youtube
-    stackoverflow
-    reddit
-    btc-stream
-    bitcoin
-    wikipedia
-    reference
+#    stackoverflow
+#    reddit
+#    btc-stream
+#    bitcoin
+#    wikipedia
+ #   reference
 )
 
 # ============================================================
@@ -65,11 +64,31 @@ mkdir -p "$LOG_DIR"
 
 for model in "${MODELS[@]}"; do
 
-    if [[ "$model" == "timestamp" ]]; then
-        FORMAT="txt"
-    else
-        FORMAT="iv_tsv"
-    fi
+    GRAPH_TYPE="$model"
+    MODES="$PC_MODES"
+    CONTAINER=""
+
+    case "$model" in
+        timestamp)
+            GRAPH_TYPE="timestamp"
+            FORMAT="txt"
+            ;;
+        interval)
+            GRAPH_TYPE="interval"
+            FORMAT="iv_tsv"
+            CONTAINER="interval_tree"
+            ;;
+        interval_cpam)
+            GRAPH_TYPE="interval"
+            FORMAT="iv_tsv"
+            CONTAINER="cpam"
+            MODES="static"
+            ;;
+        *)
+            echo "[Error] Unknown model: $model" >&2
+            exit 1
+            ;;
+    esac
 
     mkdir -p "$LOG_DIR/$model"
     mkdir -p "$LOG_DIR/answers/$model"
@@ -78,14 +97,13 @@ for model in "${MODELS[@]}"; do
 
         DATASET_PATH="$DATASET_DIR/$dataset"
 
-        GRAPH_FILE="$DATASET_PATH/$model.txt"
-        QUERY_FILE="$DATASET_PATH/${model}_query.txt"
+        GRAPH_FILE="$DATASET_PATH/$GRAPH_TYPE.txt"
+        QUERY_FILE="$DATASET_PATH/${GRAPH_TYPE}_query.txt"
         PAIRS_FILE="$DATASET_PATH/pc_pairs.txt"
 
         LOG_FILE="$LOG_DIR/$model/$dataset.log"
         ANSWERS_PREFIX="$LOG_DIR/answers/$model/$dataset"
 
-        # Check input files
         for f in "$GRAPH_FILE" "$QUERY_FILE" "$PAIRS_FILE"; do
             if [[ ! -s "$f" ]]; then
                 echo "[Error] Missing or empty file: $f" >&2
@@ -96,25 +114,32 @@ for model in "${MODELS[@]}"; do
         echo "========================================"
         echo "[PC] Dataset: $dataset"
         echo "[PC] Model: $model"
-        echo "[PC] Modes: $PC_MODES"
-        echo "[PC] Threads: $PC_NUM_THREADS"
+        echo "[PC] Graph type: $GRAPH_TYPE"
+        echo "[PC] Container: ${CONTAINER:-default}"
+        echo "[PC] Modes: $MODES"
         echo "[PC] Rounds: $PC_ROUNDS"
         echo "[PC] Warmup: $PC_WARMUP"
         echo "========================================"
 
         ARGS=(
             --graph_name="$dataset"
-            --graph_type="$model"
+            --graph_type="$GRAPH_TYPE"
             --input="$GRAPH_FILE"
             --format="$FORMAT"
             --query_file="$QUERY_FILE"
             --pc_pairs_file="$PAIRS_FILE"
-            --modes="$PC_MODES"
+            --modes="$MODES"
             --bidirectional=true
             --verify_modes=true
             --rounds="$PC_ROUNDS"
             --warmup_rounds="$PC_WARMUP"
         )
+
+        if [[ -n "$CONTAINER" ]]; then
+            ARGS+=(
+                --interval_container="$CONTAINER"
+            )
+        fi
 
         if [[ "$PC_SAVE_ANSWERS" == "1" ]]; then
             ARGS+=(

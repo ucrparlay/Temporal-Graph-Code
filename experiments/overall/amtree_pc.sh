@@ -18,8 +18,8 @@ REPEAT=100
 # ============================================================
 
 MODELS=(
- #   timestamp
-    interval
+    timestamp
+#    interval
 )
 
 # ============================================================
@@ -27,14 +27,14 @@ MODELS=(
 # ============================================================
 
 DATASETS=(
-    growth
-    youtube
-    stackoverflow
-    reddit
+ #   growth
+  #  youtube
+   # stackoverflow
+   # reddit
     btc-stream
-    bitcoin
-    wikipedia
-    reference
+   ## bitcoin
+   # wikipedia
+   # reference
 )
 
 mkdir -p "$LOG_DIR"

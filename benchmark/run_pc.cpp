@@ -11,15 +11,13 @@
 #include <utility>
 #include <vector>
 
-// bench_common.h (included by test_pc.h) already defines --input, --format,
-// --graph_type, --bidirectional, --rounds, and --warmup_rounds.
+
 DEFINE_string(graph_name, "graph", "Logical graph name for output logs");
 DEFINE_string(modes, "temporal,static", "temporal, static, or temporal,static");
 DEFINE_string(query_file, "", "Timestamp: 'l r'; interval: 't', one per line");
 DEFINE_string(pc_pairs_file, "", "Vertex pairs: one 'u v' per line, shared with AM-tree");
 DEFINE_string(answers_prefix, "", "Write <prefix>_<model>_<mode>.txt when nonempty");
 DEFINE_bool(verify_modes, true, "Assert identical static and temporal answers, if both run");
-
 namespace {
 
 using Window = std::pair<int32_t, int32_t>;
@@ -262,15 +260,46 @@ int main(int argc, char** argv) {
 
     std::cout << "Loading " << FLAGS_graph_type << " graph...\n";
     const auto t0 = Clock::now();
-    if (interval) {
-      IvGraph G = LoadIntervalGraph();
-      const double load_s = SecondsSince(t0, Clock::now());
-      std::cout << "[graph_info] graph_name=" << FLAGS_graph_name
-                << " graph_type=interval n=" << G.num_vertices()
-                << " m=" << G.num_edges()
-                << " load_s=" << load_s << '\n';
-      RunWorkload<true>(G, "interval", windows, modes);
+
+if (interval) {
+    if (FLAGS_interval_container == "interval_tree") {
+        IvGraph G = LoadIntervalGraph();
+        const double load_s = SecondsSince(t0, Clock::now());
+
+        std::cout << "[graph_info] graph_name=" << FLAGS_graph_name
+                  << " graph_type=interval"
+                  << " container=interval_tree"
+                  << " n=" << G.num_vertices()
+                  << " m=" << G.num_edges()
+                  << " load_s=" << load_s << '\n';
+
+        RunWorkload<true>(G, "interval", windows, modes);
+
+    } else if (FLAGS_interval_container == "cpam") {
+        pc::Check(!modes.temporal,
+                  "CPAM benchmark should use --modes=static");
+
+        IvGraphCPAM G = LoadIntervalGraphCPAM();
+        const double load_s = SecondsSince(t0, Clock::now());
+
+        std::cout << "[graph_info] graph_name=" << FLAGS_graph_name
+                  << " graph_type=interval"
+                  << " container=cpam"
+                  << " n=" << G.num_vertices()
+                  << " m=" << G.num_edges()
+                  << " load_s=" << load_s << '\n';
+
+        RunWorkload<true>(G, "interval", windows, modes);
+        std::cout.flush();
+        std::cerr.flush();
+        std::exit(0);
+
     } else {
+        throw std::invalid_argument(
+            "Unknown interval container: " +
+            FLAGS_interval_container);
+    }
+}else {
       TGraph G = LoadTimestampGraph();
       const double load_s = SecondsSince(t0, Clock::now());
       std::cout << "[graph_info] graph_name=" << FLAGS_graph_name
