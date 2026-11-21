@@ -1,5 +1,16 @@
 BasedOnStyle: Google
+
+ColumnLimit: 120
+BinPackArguments: true
+BinPackParameters: true
+
 AllowShortIfStatementsOnASingleLine: AllIfsAndElse
+AllowShortLoopsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Always
+AllowShortFunctionsOnASingleLine: All
+
 DerivePointerAlignment: false
 PointerAlignment: Left
 ReferenceAlignment: Left
+
+BreakBeforeBraces: Attach

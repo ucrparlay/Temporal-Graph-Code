@@ -36,14 +36,14 @@ MODELS=(
 # ============================================================
 
 DATASETS=(
-#    growth
+    growth
     youtube
-#    stackoverflow
-#    reddit
-#    btc-stream
-#    bitcoin
-#    wikipedia
- #   reference
+    stackoverflow
+    reddit
+    btc-stream
+    bitcoin
+    wikipedia
+    reference
 )
 
 # ============================================================

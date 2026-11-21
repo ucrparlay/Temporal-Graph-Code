@@ -80,3 +80,12 @@ target_link_libraries(index_size gflags::gflags)
 
 add_executable(run_pc run_pc.cpp)
 target_link_libraries(run_pc gflags::gflags)
+
+add_executable(run_earliest_arrival run_earliest_arrival.cpp)
+target_link_libraries(run_earliest_arrival gflags::gflags)
+
+add_executable(run_tglib_ea run_tglib_ea.cpp)
+target_link_libraries(run_tglib_ea gflags::gflags)
+target_include_directories(run_tglib_ea PRIVATE
+    "${PROJECT_SOURCE_DIR}/third_party/tglib/tglib_cpp/src"
+)

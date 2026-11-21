@@ -1,37 +1,21 @@
 #ifndef TEMPORAL_GRAPH_H_
-
 #define TEMPORAL_GRAPH_H_
 
 
-
 #include <algorithm>
-
 #include <fstream>
-
 #include <string>
-
 #include <type_traits>
-
 #include <utility>
-
 #include <vector>
 
-
-
 #include "csr.h"
-
 #include "interval_tree.h"
-
 #include "blocked_cpam_container.h"
-
 #include "parlay/primitives.h"
-
 #include "parlay/sequence.h"
-
 #include "predicate.h"
-
 #include "temporal_edge.h"
-
 #include "types.h"
 
 
@@ -778,7 +762,5 @@ std::pair<uintV, parlay::sequence<TemporalEdge<int, uintT>>> ReadTemporalGraphFr
   return std::make_pair(n, edges);
 
 }
-
-
 
 #endif  // TEMPORAL_GRAPH_H_

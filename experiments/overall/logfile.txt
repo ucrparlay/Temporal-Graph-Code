@@ -1,0 +1,21 @@
+
+----------------------------------------------------------
+Start logging at
+Sat Nov 21 09:31:57 2026
+
+constructing index
+num vertices / block_size = 1124
+
+----------------------------------------------------------
+Start logging at
+Sat Nov 21 09:35:33 2026
+
+constructing index
+num vertices / block_size = 1574
+
+----------------------------------------------------------
+Start logging at
+Sat Nov 21 09:47:56 2026
+
+constructing index
+num vertices / block_size = 1574
