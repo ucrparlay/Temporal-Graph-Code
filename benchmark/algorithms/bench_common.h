@@ -270,7 +270,11 @@ inline TGraph LoadTimestampGraph() {
                                 edges[i].temporal_info};
       });
     }
-    return TGraph(n, edges);
+    auto t4 = Clock::now();
+    auto tg= TGraph(n, edges);
+    auto t5= Clock::now();
+    std::cout<<SecondsSince(t4, t5)<<" seconds to build timestamp graph for " << FLAGS_input << "\n";
+    return tg;
   } else if (FLAGS_format == "bin") {
     auto [tuples, n_raw] =
         IO::get_unweighted_graph_edges_signal<uint32_t, uint32_t>(
@@ -289,9 +293,10 @@ inline TGraph LoadTimestampGraph() {
       }
     });
     auto t4 = Clock::now();
-    std::cout<<SecondsSince(t3, t4)<<" seconds to build timestamp graph for " << FLAGS_input << "\n";
-
-    return TGraph(n, edges);
+    auto tg= TGraph(n, edges);
+    auto t5= Clock::now();
+    std::cout<<SecondsSince(t4, t5)<<" seconds to build timestamp graph for " << FLAGS_input << "\n";
+    return tg;
   } else {
     std::cerr << "Error: unknown --format=" << FLAGS_format
               << " (use 'txt' or 'bin')\n";
