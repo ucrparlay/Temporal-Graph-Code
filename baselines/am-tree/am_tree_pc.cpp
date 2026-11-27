@@ -42,7 +42,6 @@ static void require(bool b, const std::string& why) {
   if (!b) throw std::runtime_error(why);
 }
 
-// Buffered integer reader.
 class IntReader {
   static constexpr size_t CAP = 1 << 20;
   FILE* file_ = nullptr;
@@ -297,7 +296,6 @@ static Args parse_args(int argc, char** argv) {
   return a;
 }
 
-// Rank-based coordinate encoding.
 struct Coordinates {
   std::vector<int64_t> starts;
 #ifdef PC_MODEL_INTERVAL
@@ -310,7 +308,6 @@ struct Coordinates {
     require(xs.size() <=
                 static_cast<size_t>(INT32_MAX) - 2,
             "Too many distinct timestamps");
-    // Release capacity left by deduplication.
     xs.shrink_to_fit();
   }
 
@@ -439,7 +436,6 @@ static QueryResult summarize_answers(
   return res;
 }
 
-// Current RSS (not peak RSS).
 static double current_rss_gib() {
   std::ifstream f("/proc/self/statm");
   long long total_pages = 0, rss_pages = 0;
@@ -476,7 +472,6 @@ static void run(
     const std::vector<Predicate>& predicates,
     const std::vector<Pair>& pairs) {
 
-  // RSS after graph input, before building the index.
   const double rss_before_build = current_rss_gib();
 
   auto build_t0 = Clock::now();
@@ -500,9 +495,6 @@ static void run(
   Coordinates coords;
   coords.build(edges);
 
-  // Transform graph records in-place:
-  // a = rank(start)
-  // b = -(rank(end) + 2)
   size_t r = 0;
   int64_t previous_start = edges.front().a;
 
@@ -536,20 +528,17 @@ static void run(
 
   auto build_t1 = Clock::now();
 
-  // Measure resident memory immediately after construction.
   const double rss_after_build = current_rss_gib();
   const double index_rss_delta =
       (rss_before_build >= 0 && rss_after_build >= 0)
           ? rss_after_build - rss_before_build
           : -1.0;
 
-  // Input edge vector allocation, reported separately.
   const double input_edges_alloc_gib =
       static_cast<double>(edges.capacity()) *
       sizeof(Edge) /
       (1024.0 * 1024.0 * 1024.0);
 
-  // Query coordinate translation.
   auto encode_t0 = Clock::now();
   auto queries = make_queries(predicates, pairs, coords);
   auto encode_t1 = Clock::now();
@@ -573,7 +562,6 @@ static void run(
 
     observed.push_back(seconds(q0, q1));
 
-    // Checksum calculation excluded from timed queries.
     QueryResult got = summarize_answers(answers);
 
     if (rep == 0) {
@@ -647,7 +635,6 @@ static void run(
       << seconds(init_t1, build_t1) << '\n'
 
       << "query_repeats=" << args.repeat << '\n'
-      << "query_first_s=" << observed.front() << '\n'
       << "query_median_s=" << median << '\n'
       << "query_avg_s=" << query_avg << '\n'
       << "query_repeats_wall_s="
@@ -666,10 +653,6 @@ static void run(
       << index_rss_delta << '\n'
       << "input_edges_alloc_gib="
       << input_edges_alloc_gib << '\n'
-      << "rss_after_queries_gib="
-      << rss_after_queries << '\n'
-      << "peak_rss_gib="
-      << peak_rss_gib() << '\n'
 
       << "connected_count="
       << reference.connected << '\n'

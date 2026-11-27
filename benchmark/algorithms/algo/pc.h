@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -11,11 +12,14 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "types.h"
 #include "parlay/parallel.h"
+#include "parlay/primitives.h"
+#include "parlay/sequence.h"
 
 namespace pc {
 
@@ -46,7 +50,6 @@ inline void Check(bool ok, const std::string& message) {
   if (!ok) throw std::runtime_error("[pc] " + message);
 }
 
-// Compatible with AM-tree's pc_pairs.txt: one 'u v' per line, no header.
 inline std::vector<Pair> LoadPairs(const std::string& filename, size_t n) {
   std::ifstream in(filename);
   Check(static_cast<bool>(in), "Cannot open pairs file: " + filename);
@@ -274,6 +277,345 @@ inline void PrintReport(const char* model, const char* kind,
             << " mode=" << kind
             << " algorithm=bidirectional_bfs"
             << " parallelism=across_pairs"
+            << " workers=" << report.workers
+            << " ts_window=[" << start << ',' << end << "]"
+            << " num_pairs=" << report.answers.size()
+            << " num_queries=" << report.answers.size()
+            << " query_repeats=" << report.rounds
+            << " query_first_s=" << report.query_first_s
+            << " query_median_s=" << report.query_median_s
+            << " query_avg_s=" << report.query_avg_s
+            << " query_min_s=" << report.query_min_s
+            << " query_total_measured_s=" << report.query_total_measured_s
+            << " connected_count=" << report.connected_count
+            << " checksum=" << report.checksum;
+  if (extract_s >= 0) std::cout << " extract_s=" << extract_s;
+  std::cout << '\n';
+}
+
+// ============================================================================
+// OPTIONAL intra-query parallel PC (undirected graphs only, like the old PC).
+// The original Benchmark(), Options, Workspace and PrintReport above remain
+// unchanged. Opt in explicitly by calling BenchmarkParallel().
+// ============================================================================
+
+struct ParallelOptions {
+  int warmup_rounds = 1;
+  int rounds = 3;
+  // 0: one logical query slot per worker. A smaller limit reduces memory use.
+  size_t max_inflight = 0;
+};
+
+struct ParallelBatchReport : BatchReport {
+  bool indexed_neighbors = false;
+};
+
+// Fast scanner contract:
+//   scan(u) -> a stable, random-access neighbor range, with size() and [i].
+// Entries may be vertex IDs or edge records with a .v member.
+// Calls and indexed reads must be thread-safe. The temporal range must be
+// found without sequentially materializing its edges to obtain the span bound.
+// The old scan(u, callback) interface is also accepted (serial adjacency scan).
+
+template <class Scan>
+inline constexpr bool HasIndexedNeighbors = std::is_invocable_v<Scan&, uintV>;
+
+template <class E>
+inline uintV NeighborId(const E& e) {
+  if constexpr (std::is_convertible_v<E, uintV>) {
+    return static_cast<uintV>(e);
+  } else {
+    return static_cast<uintV>(e.v);
+  }
+}
+
+// Optional adapter for CSR offsets, pointer ranges, or indexed edge views.
+// Get must be safe for concurrent const calls and return an ID or edge record.
+template <class Get>
+struct NeighborRange {
+  size_t count;
+  Get get;
+  size_t size() const { return count; }
+  decltype(auto) operator[](size_t i) const { return get(i); }
+};
+
+template <class Get>
+auto MakeNeighborRange(size_t count, Get get) {
+  return NeighborRange<Get>{count, std::move(get)};
+}
+
+// Each IntraQueryWorkspace is owned by one logical query slot, not by worker_id().
+// Nested Parlay tasks may migrate or steal work without sharing mutable state
+// with a different query. Only the currently expanded side is modified.
+class IntraQueryWorkspace {
+  using Frontier = parlay::sequence<uintV>;
+  static constexpr size_t kSmallEdgeCount = 256;
+  size_t num_words_ = 0;
+  parlay::sequence<uint64_t> seen_[2];
+  std::vector<Frontier> history_[2];
+
+  bool Seen(int side, uintV v) const {
+    const size_t i = static_cast<size_t>(v) >> 6;
+    const uint64_t mask = uint64_t{1} << (v & 63);
+    return (__atomic_load_n(&seen_[side][i], __ATOMIC_RELAXED) & mask) != 0;
+  }
+
+  bool Visit(int side, uintV v) {
+    const size_t i = static_cast<size_t>(v) >> 6;
+    const uint64_t mask = uint64_t{1} << (v & 63);
+    const uint64_t old = __atomic_fetch_or(&seen_[side][i], mask, __ATOMIC_RELAXED);
+    return (old & mask) == 0;
+  }
+
+  // Reset only discovered vertices' bitmap words, not all n vertices.
+  // Several vertices may share a word; atomic stores make this race-free.
+  // The current query has completed all searches before Reset is called.
+  void ClearHistory() {
+    for (int side = 0; side < 2; ++side) {
+      auto& layers = history_[side];
+      parlay::parallel_for(0, layers.size(), [&](size_t r) {
+        const auto& layer = layers[r];
+        parlay::parallel_for(0, layer.size(), [&](size_t i) {
+          const size_t word = static_cast<size_t>(layer[i]) >> 6;
+          __atomic_store_n(&seen_[side][word], uint64_t{0}, __ATOMIC_RELAXED);
+        });
+      }, 1);
+      layers.clear();
+    }
+  }
+
+  bool Discover(int side, uintV v, size_t n, std::atomic<bool>& found) {
+    if (static_cast<size_t>(v) >= n)
+      throw std::runtime_error("[pc] Out-of-range neighbor in PC traversal");
+    if (found.load(std::memory_order_relaxed)) return false;
+    if (Seen(1 - side, v)) {
+      found.store(true, std::memory_order_relaxed);
+      return false;
+    }
+    return Visit(side, v);
+  }
+
+  template <class Scan>
+  Frontier ExpandIndexed(int side, const Frontier& frontier, size_t n,
+                         Scan& scan, std::atomic<bool>& found) {
+    // One temporal lookup per expanded vertex. No global snapshot extraction.
+    // Decay the view type so sequence elements own their view descriptors.
+    using Range = std::decay_t<std::invoke_result_t<Scan&, uintV>>;
+    auto ranges = parlay::tabulate<Range>(frontier.size(), [&](size_t i) -> Range {
+      return scan(frontier[i]);
+    });
+    auto [offset, total] = parlay::scan(
+        parlay::delayed_tabulate(frontier.size(), [&](size_t i) -> size_t {
+          return ranges[i].size();
+        }));
+
+    // Only use a serial edge loop when the entire frontier's edge count is
+    // bounded by a constant. Range acquisition and degree scan stay parallel.
+    if (total <= kSmallEdgeCount && frontier.size() <= kSmallEdgeCount) {
+      Frontier next;
+      next.reserve(total);
+      for (size_t i = 0; i < ranges.size(); ++i) {
+        const auto& r = ranges[i];
+        for (size_t j = 0; j < r.size(); ++j) {
+          const uintV v = NeighborId(r[j]);
+          if (Discover(side, v, n, found)) next.push_back(v);
+          if (found.load(std::memory_order_relaxed)) return next;
+        }
+      }
+      return next;
+    }
+
+    // Flattened edge slots, with nested parallel traversal even for a hub.
+    // Each slot has exactly one writer; only the visited bitmap is shared.
+    auto candidates = Frontier::uninitialized(total);
+    auto keep = parlay::sequence<uint8_t>::uninitialized(total);
+    parlay::parallel_for(0, ranges.size(), [&](size_t i) {
+      const auto& r = ranges[i];
+      parlay::parallel_for(0, r.size(), [&](size_t j) {
+        const size_t pos = offset[i] + j;
+        const uintV v = NeighborId(r[j]);
+        candidates[pos] = v;
+        keep[pos] = static_cast<uint8_t>(Discover(side, v, n, found));
+      });
+    }, 1);
+    return parlay::pack(candidates, keep);
+  }
+
+  template <class Scan>
+  Frontier ExpandLegacy(int side, const Frontier& frontier, size_t n,
+                        Scan& scan, std::atomic<bool>& found) {
+    // Backwards compatibility: parallel across frontier vertices, but each
+    // callback enumeration is serial. This path DOES NOT guarantee R log m.
+    auto lists = parlay::tabulate<Frontier>(frontier.size(), [&](size_t i) {
+      Frontier local;
+      scan(frontier[i], [&](uintV v) -> bool {
+        if (found.load(std::memory_order_relaxed)) return false;
+        if (Discover(side, v, n, found)) local.push_back(v);
+        return !found.load(std::memory_order_relaxed);
+      });
+      return local;
+    });
+    auto [offset, total] = parlay::scan(
+        parlay::delayed_tabulate(lists.size(), [&](size_t i) -> size_t {
+          return lists[i].size();
+        }));
+    auto next = Frontier::uninitialized(total);
+    parlay::parallel_for(0, lists.size(), [&](size_t i) {
+      parlay::parallel_for(0, lists[i].size(), [&](size_t j) {
+        next[offset[i] + j] = lists[i][j];
+      });
+    }, 1);
+    return next;
+  }
+
+public:
+  void Ensure(size_t n) {
+    const size_t words = n / 64 + (n % 64 != 0);
+    if (words <= num_words_) return;
+    for (int side = 0; side < 2; ++side) {
+      auto fresh = parlay::sequence<uint64_t>::uninitialized(words);
+      parlay::parallel_for(0, words, [&](size_t i) { fresh[i] = 0; });
+      seen_[side] = std::move(fresh);
+    }
+    num_words_ = words;
+  }
+
+  void Reset() { ClearHistory(); }
+
+  template <class ScanNeighbors>
+  bool Connected(uintV s, uintV t, size_t n, ScanNeighbors& scan) {
+    Check(static_cast<size_t>(s) < n && static_cast<size_t>(t) < n,
+          "PC query has invalid vertex ID");
+    if (s == t) return true;
+    Ensure(n);
+    // Reset at the end of the preceding query (normally no history here).
+    Reset();
+    Visit(0, s);
+    Visit(1, t);
+    history_[0].push_back(Frontier(1, s));
+    history_[1].push_back(Frontier(1, t));
+
+    bool connected = false;
+    while (!history_[0].back().empty() && !history_[1].back().empty()) {
+      const size_t f0 = history_[0].back().size();
+      const size_t f1 = history_[1].back().size();
+      const int side = f0 <= f1 ? 0 : 1;
+      const auto& current = history_[side].back();
+      std::atomic<bool> found{false};
+      Frontier next;
+      if constexpr (HasIndexedNeighbors<ScanNeighbors>) {
+        next = ExpandIndexed(side, current, n, scan, found);
+      } else {
+        next = ExpandLegacy(side, current, n, scan, found);
+      }
+      // Retain even a terminating frontier: its successfully marked vertices
+      // must be cleared. All nested tasks have joined at this point.
+      history_[side].push_back(std::move(next));
+      if (found.load(std::memory_order_relaxed)) {
+        connected = true;
+        break;
+      }
+    }
+    Reset();
+    return connected;
+  }
+};
+
+class IntraQueryBatch {
+  size_t n_;
+  std::vector<IntraQueryWorkspace> workspaces_;
+
+  static size_t NumSlots(size_t limit) {
+    const size_t workers = std::max<size_t>(1, parlay::num_workers());
+    return limit == 0 ? workers : std::min(workers, limit);
+  }
+
+public:
+  explicit IntraQueryBatch(size_t n, size_t max_inflight = 0)
+      : n_(n), workspaces_(NumSlots(max_inflight)) {}
+
+  size_t workers() const { return workspaces_.size(); }
+
+  template <class ScanNeighbors>
+  void Run(const std::vector<Pair>& pairs, ScanNeighbors& scan,
+           std::vector<uint8_t>& answers) {
+    Check(answers.size() == pairs.size(), "Answer buffer size mismatch");
+    std::atomic<size_t> next_pair{0};
+    const size_t slots = std::min(workspaces_.size(), pairs.size());
+    parlay::parallel_for(0, slots, [&](size_t slot) {
+      // Ownership follows the logical slot, NOT the physical worker.
+      IntraQueryWorkspace& ws = workspaces_[slot];
+      for (;;) {
+        const size_t i = next_pair.fetch_add(1, std::memory_order_relaxed);
+        if (i >= pairs.size()) break;
+        answers[i] = static_cast<uint8_t>(
+            ws.Connected(pairs[i].u, pairs[i].v, n_, scan));
+      }
+    }, 1);
+  }
+};
+
+template <class ScanNeighbors>
+ParallelBatchReport BenchmarkParallel(size_t n, const std::vector<Pair>& pairs,
+                      ScanNeighbors scan, ParallelOptions opt = {}) {
+  Check(n != 0, "Cannot run PC on an empty graph");
+  Check(!pairs.empty(), "At least one PC pair is required");
+  Check(opt.rounds >= 1 && opt.warmup_rounds >= 0,
+        "rounds must be >=1 and warmup_rounds must be >=0");
+  for (const auto& p : pairs)
+    Check(static_cast<size_t>(p.u) < n && static_cast<size_t>(p.v) < n,
+          "Pair vertex ID is out of range");
+
+  IntraQueryBatch batch(n, opt.max_inflight);
+  std::vector<uint8_t> answers(pairs.size());
+  for (int warm = 0; warm < opt.warmup_rounds; ++warm)
+    batch.Run(pairs, scan, answers);
+
+  std::vector<uint8_t> expected;
+  std::vector<double> durations;
+  durations.reserve(static_cast<size_t>(opt.rounds));
+  using Clock = std::chrono::steady_clock;
+  for (int r = 0; r < opt.rounds; ++r) {
+    auto t0 = Clock::now();
+    batch.Run(pairs, scan, answers);
+    auto t1 = Clock::now();
+    durations.push_back(std::chrono::duration<double>(t1 - t0).count());
+    if (r == 0) expected = answers;
+    else CheckEqual(expected, answers);
+  }
+
+  auto sorted = durations;
+  std::sort(sorted.begin(), sorted.end());
+  const size_t k = sorted.size() / 2;
+  const double median = sorted.size() % 2 == 1
+                            ? sorted[k]
+                            : (sorted[k - 1] + sorted[k]) / 2;
+  ParallelBatchReport report;
+  report.answers = std::move(answers);
+  report.query_first_s = durations.front();
+  report.query_median_s = median;
+  report.query_min_s = sorted.front();
+  report.query_total_measured_s =
+      std::accumulate(durations.begin(), durations.end(), 0.0);
+  report.query_avg_s = report.query_total_measured_s / opt.rounds;
+  report.workers = batch.workers();
+  report.rounds = opt.rounds;
+  report.indexed_neighbors = HasIndexedNeighbors<ScanNeighbors>;
+  for (uint8_t x : report.answers) report.connected_count += (x != 0);
+  report.checksum = Checksum(report.answers);
+  return report;
+}
+
+inline void PrintParallelReport(const char* model, const char* kind,
+                        int32_t start, int32_t end,
+                        const ParallelBatchReport& report,
+                        double extract_s = -1) {
+  std::cout << std::fixed << std::setprecision(9)
+            << "[pc] graph_type=" << model
+            << " mode=" << kind
+            << " algorithm=bidirectional_bfs"
+            << " parallelism="
+            << (report.indexed_neighbors ? "across_pairs_and_edges" : "across_pairs_and_vertices")
             << " workers=" << report.workers
             << " ts_window=[" << start << ',' << end << "]"
             << " num_pairs=" << report.answers.size()

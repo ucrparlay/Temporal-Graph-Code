@@ -1,31 +1,9 @@
 #pragma once
-
-// PASGAL SCC (ucrparlay/PASGAL src/SCC/{scc,reach,multi_reach,resizable_table}.h)
-// ported to this repo's scc_detail::DirectedCSR. Algorithm identical to
-// PASGAL:
-//   1. trim1: vertices with zero in- or out-degree become singleton SCCs;
-//   2. scc_first: one (or two, if the first SCC is tiny) single-source
-//      forward+backward reachability rounds from a random pivot, using the
-//      direction-optimizing REACH engine (hashbag sparse frontier + local
-//      queues, dense pull via the transpose);
-//   3. remaining vertices are processed in geometrically growing batches
-//      (step *= 1.5): a multi-source reach in both directions writes
-//      (vertex, source-label) pairs into open-addressing hash tables; the
-//      intersection of forward/backward tables settles SCCs, the union
-//      refines labels for later batches.
-// Differences from the PASGAL source: edges are plain uintV (no .v), debug
-// printf/timers are stripped, the batch loop condition is `start < n_remain`
-// (PASGAL's `end < n_remain` skips the tail batch when n_remain <= 2), and
-// the sampling hash / table hash use parlay::hash64 explicitly.
-//
-// Labels: label[v] settles to (component-label | TOP_BIT). Distinct settled
-// label values == distinct SCCs (see CountSCCLabels).
-
 #include <cmath>
 #include <limits>
 #include <utility>
 
-#include "algorithms/algo/scc.h"  // scc_detail::DirectedCSR
+#include "algorithms/algo/scc.h"
 #include "algorithms/bench_common.h"
 #include "hashbag.h"
 
@@ -56,13 +34,6 @@ namespace scc_detail {
       H.in_offsets = parlay::sequence<size_t>(1, 0);
       return H;
     }
-
-    // TemporalGraph::extract_graph handles timestamp windows and the
-    // container-specific fast path for interval Cover(t) where available.
-    // ----------------------------------------------------
-    // Stage 1: Forward CSR extraction (excluded from SCC).
-    // ----------------------------------------------------
-
     auto extract_t0 = Clock::now();
 
     auto extracted = G.extract_graph(preds);
@@ -79,14 +50,8 @@ namespace scc_detail {
           SecondsSince(extract_t0, extract_t1);
     }
 
-    // ----------------------------------------------------
-    // Stage 2: Transpose CSR construction (charged to SCC).
-    // ----------------------------------------------------
-
     auto transpose_t0 = Clock::now();
 
-    // Count in-degrees directly from the flattened extracted edge array.
-    // Reuse this buffer as atomic insertion cursors in the second pass.
     parlay::sequence<size_t> in_degree(H.n, 0);
     parlay::parallel_for(0, H.m, [&](size_t j) {
       const uintV v = H.out_edges[j];
@@ -100,14 +65,12 @@ namespace scc_detail {
           static_cast<size_t>(H.n) + 1);
       parlay::parallel_for(0, static_cast<size_t>(H.n), [&](size_t u) {
         H.in_offsets[u] = prefix[u];
-        in_degree[u] = prefix[u];  // atomic insertion cursor for vertex u
+        in_degree[u] = prefix[u]; 
       });
       H.in_offsets[H.n] = scan_result.second;
-    }  // Release the temporary scan buffer before allocating in_edges.
+    } 
     H.in_edges = parlay::sequence<uintV>::uninitialized(H.m);
 
-    // Balance work by edge blocks instead of vertices. A single high-degree
-    // vertex can span multiple blocks and be processed by multiple workers.
     constexpr size_t kEdgeBlock = 1 << 15;
     const size_t n_blocks = (H.m / kEdgeBlock) + (H.m % kEdgeBlock != 0);
     parlay::parallel_for(0, n_blocks, [&](size_t block) {
@@ -118,7 +81,6 @@ namespace scc_detail {
       size_t u = static_cast<size_t>(first_larger - H.out_offsets.begin()) - 1;
       size_t pos = begin;
       while (pos < end) {
-        // Skip any vertices whose out-degree is zero.
         while (H.out_offsets[u + 1] <= pos) ++u;
         const size_t stop = std::min(end, H.out_offsets[u + 1]);
         for (size_t j = pos; j < stop; ++j) {
@@ -149,7 +111,6 @@ using NodeId = uintV;
 using EdgeId = size_t;
 using LabelT = size_t;
 
-// Lightweight CSR view over one direction of scc_detail::DirectedCSR.
 struct GraphView {
   uintV n;
   size_t m;
@@ -164,12 +125,6 @@ inline GraphView InView(const scc_detail::DirectedCSR& H) {
   return GraphView{H.n, H.m, H.in_offsets, H.in_edges};
 }
 
-// --------------------------------------------------------------------------
-// Open-addressing (key, value) multi-map (PASGAL resizable_table.h, PBBS
-// lineage). Multiple values per key live in the probe chain; insert dedups
-// exact (key, value) pairs. On overflow `overfull` is raised and the caller
-// restarts with a 4x table (multi_reach_safe).
-// --------------------------------------------------------------------------
 template <typename K>
 struct iter_k {
   K k;
@@ -294,11 +249,6 @@ struct hash_table {
   V get(iter_k<K>& iter) { return H[iter.i].second; }
 };
 
-// --------------------------------------------------------------------------
-// Single-source reachability (PASGAL reach.h): sparse rounds push over G
-// with per-task local queues + hashbag frontier; dense rounds pull over the
-// transpose GT.
-// --------------------------------------------------------------------------
 class REACH {
   static constexpr size_t LOCAL_QUEUE_SIZE = 512;
   static constexpr size_t BLOCK_SIZE = 1024;
@@ -427,10 +377,7 @@ class REACH {
   }
 };
 
-// --------------------------------------------------------------------------
-// Multi-source reachability (PASGAL multi_reach.h): propagates source labels
-// through the hash table; restarts with a 4x table on overflow.
-// --------------------------------------------------------------------------
+
 class MULTI_REACH {
   static constexpr size_t LOCAL_QUEUE_SIZE = 512;
 
@@ -441,7 +388,7 @@ class MULTI_REACH {
   size_t n, m;
 
  public:
-  size_t r;  // number of rounds
+  size_t r;
   MULTI_REACH() = delete;
   MULTI_REACH(size_t _n, size_t _m)
       : bag(std::max<size_t>(_n, 1)), n(_n), m(_m) {
@@ -559,13 +506,9 @@ class MULTI_REACH {
   }
 };
 
-// --------------------------------------------------------------------------
-// The SCC driver (PASGAL scc.h).
-// --------------------------------------------------------------------------
 class SCC {
  public:
   static constexpr NodeId UINT_N_MAX = std::numeric_limits<NodeId>::max();
-  // If top_bit is set, the vertex is settled (SCC finalized).
   static constexpr size_t TOP_BIT = size_t(UINT_N_MAX) + 1;
   static constexpr size_t VAL_MASK = UINT_N_MAX;
 
@@ -581,8 +524,6 @@ class SCC {
   SCC() = delete;
   SCC(const GraphView& _G, const GraphView& _GT)
       : G(_G), GT(_GT), label_offset(0) {}
-
-  // Vertices with zero in- or out-degree are singleton SCCs.
   size_t trim1(parlay::sequence<LabelT>& label) {
     auto zeros = parlay::pack_index<NodeId>(parlay::tabulate(G.n, [&](size_t i) {
       return (G.offsets[i + 1] - G.offsets[i] == 0) ||
@@ -594,7 +535,6 @@ class SCC {
     return zeros.size();
   }
 
-  // Single random pivot: settle its SCC via forward+backward REACH.
   size_t scc_first(parlay::sequence<LabelT>& label) {
     auto identities =
         parlay::delayed_tabulate(G.n, [](size_t i) { return (NodeId)i; });
@@ -694,7 +634,6 @@ struct SCCStats {
   size_t largest_scc;
 };
 
-// PASGAL SCC::status(), returning the counts instead of printing.
 inline SCCStats CountSCCLabels(const parlay::sequence<LabelT>& label) {
   const size_t n = label.size();
   if (n == 0) return {0, 0};
@@ -711,7 +650,6 @@ inline SCCStats CountSCCLabels(const parlay::sequence<LabelT>& label) {
   return {num_scc, largest};
 }
 
-// Convenience wrapper: run the full PASGAL SCC on a prebuilt directed CSR.
 inline parlay::sequence<LabelT> RunPasgalSCC(const scc_detail::DirectedCSR& H) {
   GraphView Gv = OutView(H);
   GraphView GTv = InView(H);
@@ -721,4 +659,4 @@ inline parlay::sequence<LabelT> RunPasgalSCC(const scc_detail::DirectedCSR& H) {
   return label;
 }
 
-}  // namespace scc_pasgal
+}
