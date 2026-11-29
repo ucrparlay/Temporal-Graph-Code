@@ -1,14 +1,3 @@
-// Interval Tree (static index)
-// Supports Edge time layouts:
-//   (1) e.st / e.ed
-//   (2) e.temporal_info.st / e.temporal_info.ed
-//   (3) e.temporal_info.first / e.temporal_info.second
-//
-// Query APIs:
-//   - Build(intervals)
-//   - Stab(t, pred, visit)      : point stabbing (Cover)
-//   - Overlap(qs, qe, pred, visit)
-
 #ifndef INTERVAL_TREE_H_
 #define INTERVAL_TREE_H_
 
@@ -22,6 +11,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <limits>
 #include <vector>
 
 #include "io.h"
@@ -46,7 +36,6 @@ static constexpr size_t kGrainSize = 1000;
 template <typename Edge>
 class CenteredIntervalTree {
  private:
-  // Edge time access helpers
   template <class T, class = void>
   struct has_st_ed : std::false_type {};
   template <class T>
@@ -114,14 +103,9 @@ class CenteredIntervalTree {
   struct Node {
     bool is_leaf = false;
     uintT center = 0;
-
-    // cross edges stored in two blocks:
-    //  - start_edges_ block sorted by start asc
-    //  - end_edges_   block sorted by end desc
     size_t start_off = 0, start_len = 0;
     size_t end_off = 0, end_len = 0;
 
-    // Leaf block in leaf_edges_
     size_t leaf_off = 0, leaf_len = 0;
 
     int left = -1;
@@ -155,9 +139,6 @@ class CenteredIntervalTree {
     std::nth_element(begin, mid, begin + endpoints.size());
     return *mid;
   }
-  // BuildRec assumes `intervals` is already sorted by nondecreasing start time,
-  // and the stable partition preserves this order recursively, so `cross_seq`
-  // needs no extra start-time sort.
   int BuildRec(const parlay::sequence<Edge>& intervals) {
     const int id = static_cast<int>(nodes_.size());
     nodes_.push_back(Node{});
@@ -222,8 +203,6 @@ class CenteredIntervalTree {
     size_t lo = 0;
     size_t hi = n;
 
-    // start edges are sorted ASC.
-    // Find first position with EdgeSt > t.
     while (lo < hi) {
       const size_t mid = lo + (hi - lo) / 2;
 
@@ -241,8 +220,6 @@ class CenteredIntervalTree {
     size_t lo = 0;
     size_t hi = n;
 
-    // end edges are sorted DESC.
-    // Find first position with EdgeEd < t.
     while (lo < hi) {
       const size_t mid = lo + (hi - lo) / 2;
       if (EdgeEd(edges[mid]) >= t) {
@@ -393,6 +370,134 @@ class CenteredIntervalTree {
     }
   }
 
+  template <typename MatchFn>
+  static size_t ExponentialPrefixLength(
+      const Edge* edges, size_t n, MatchFn&& match) {
+    if (n == 0) return 0;
+
+    size_t lo = 0;
+    size_t hi = 1;
+
+    while (hi < n && match(edges[hi - 1])) {
+      lo = hi;
+      hi = (hi > n / 2) ? n : 2 * hi;
+    }
+
+    while (lo < hi) {
+      const size_t mid = lo + (hi - lo) / 2;
+
+      if (match(edges[mid])) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+
+    return lo;
+  }
+
+  template <typename PredFn, typename VisitFn>
+  void StabNodeParallelWE(
+      int id, uintT t,
+      PredFn& pred, VisitFn& visit) const {
+    if (id < 0) return;
+
+    int path[std::numeric_limits<size_t>::digits + 1];
+    size_t path_len = 0;
+
+    while (id >= 0) {
+      path[path_len++] = id;
+
+      const Node& node = nodes_[id];
+
+      if (node.is_leaf || t == node.center) {
+        break;
+      }
+
+      id = (t < node.center)
+               ? node.left
+               : node.right;
+    }
+
+    auto process_node = [&](size_t j) {
+      const Node& node = nodes_[path[j]];
+
+      if (node.is_leaf) {
+        if (node.leaf_len == 0) return;
+
+        const Edge* base =
+            leaf_edges_.data() + node.leaf_off;
+
+        for (size_t i = 0; i < node.leaf_len; ++i) {
+          const Edge& e = base[i];
+
+          if (Contains(e, t) && pred(e)) {
+            visit(e);
+          }
+        }
+
+        return;
+      }
+
+      const Edge* base;
+      size_t len;
+
+      if (t < node.center) {
+        if (node.start_len == 0) return;
+
+        base = start_edges_.data() + node.start_off;
+
+        len = ExponentialPrefixLength(
+            base, node.start_len,
+            [&](const Edge& e) {
+              return EdgeSt(e) <= t;
+            });
+
+      } else if (t > node.center) {
+        if (node.end_len == 0) return;
+
+        base = end_edges_.data() + node.end_off;
+
+        len = ExponentialPrefixLength(
+            base, node.end_len,
+            [&](const Edge& e) {
+              return EdgeEd(e) >= t;
+            });
+
+      } else {
+        if (node.start_len == 0) return;
+
+        base = start_edges_.data() + node.start_off;
+        len = node.start_len;
+      }
+
+      auto report = [&](size_t i) {
+        const Edge& e = base[i];
+
+        if (pred(e)) {
+          visit(e);
+        }
+      };
+
+      if (len >= kParallelThreshold) {
+        parlay::parallel_for(
+            0, len, report, kGrainSize);
+      } else {
+        for (size_t i = 0; i < len; ++i) {
+          report(i);
+        }
+      }
+    };
+
+    if (path_len == 1) {
+      process_node(0);
+    } else {
+      parlay::parallel_for(
+          0, path_len, process_node, 1);
+    }
+  }
+
+
   template <typename PredFn, typename VisitFn>
   void OverlapNode(int id, uintT qs, uintT qe, PredFn&& pred,
                    VisitFn&& visit) const {
@@ -535,7 +640,7 @@ class CenteredIntervalTree {
   }
 };
 
-// IntervalTreeContainer
+
 template <typename Weight>
 class IntervalTreeContainer {
  public:
@@ -553,7 +658,6 @@ class IntervalTreeContainer {
   size_t out_degree(uintV u) const { return adj_[u].size(); }
 
   void init(const parlay::sequence<Edge>& edges) {
-    // Sort by u to group outgoing edges.
     auto t0 = Clock::now();
     parlay::sequence<Edge> all = edges;
     parlay::sort_inplace(all, [](const Edge& a, const Edge& b) {
@@ -569,7 +673,6 @@ class IntervalTreeContainer {
     trees_ = parlay::sequence<CenteredIntervalTree<Edge>>(n_);
     adj_ = parlay::sequence<parlay::sequence<Edge>>(n_);
 
-    // Build ranges per u (start[u] = first index for u; start[u+1] = end)
     parlay::sequence<size_t> start(n_ + 1);
 
     parlay::parallel_for(0, n_, [&](size_t u) {
@@ -650,7 +753,6 @@ class IntervalTreeContainer {
               << " seconds to build trees and adj\n";
   }
 
-  // All outgoing edges (no predicate filtering)
   parlay::sequence<Edge> get_edges(uintV u) const { return adj_[u]; }
 
   std::vector<PredicateKind> supported_predicates() const {
@@ -659,13 +761,10 @@ class IntervalTreeContainer {
   size_t index_size_bytes() const {
     size_t bytes = 0;
 
-    // Per-vertex tree objects, including sequence metadata
     bytes += trees_.size() * sizeof(CenteredIntervalTree<Edge>);
 
-    // Tree-presence flags
     bytes += has_tree_.size() * sizeof(uint8_t);
 
-    // Dynamically stored tree nodes and edge copies
     for (size_t u = 0; u < trees_.size(); ++u) {
         bytes += trees_[u].index_dynamic_bytes();
     }
@@ -679,7 +778,6 @@ class IntervalTreeContainer {
     return cnt;
   }
 
-  // temporal_graph.h calls container_.query(u, predicates)
   parlay::sequence<Edge> query(uintV u,
                                const std::vector<Predicate>& predicates) const {
     parlay::sequence<Edge> out;
@@ -708,13 +806,11 @@ class IntervalTreeContainer {
   }
   template <typename Visitor>
   void for_each_cover_parallel(uintV u, uintT t, Visitor&& vis) const {
-    // Indexed path
     if (has_tree_[u]) {
       trees_[u].StabParallel(t, std::forward<Visitor>(vis));
       return;
     }
 
-    // Raw adjacency path
     const auto& edges = adj_[u];
     const size_t d = edges.size();
 
@@ -799,7 +895,6 @@ inline void for_each_parallel(
     for (const auto& p : predicates) {
       if (p.kind() == PredicateKind::kCover) {
         has_cover = true;
-        // NOTE: predicate.h must provide Timestamp ts() const { return ts_; }
         t = (uintT)p.ts();
         break;
       }

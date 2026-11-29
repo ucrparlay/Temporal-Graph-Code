@@ -635,24 +635,11 @@ static void run(
       << seconds(init_t1, build_t1) << '\n'
 
       << "query_repeats=" << args.repeat << '\n'
-      << "query_median_s=" << median << '\n'
-      << "query_avg_s=" << query_avg << '\n'
-      << "query_repeats_wall_s="
-      << seconds(all_query_t0, all_query_t1) << '\n'
-      << "query_encode_s=" << encode_s << '\n'
-      << "query_total_first_s="
-      << observed.front() + encode_s << '\n'
-      << "query_total_median_s="
+      << "query_total_s="
       << median + encode_s << '\n'
 
-      << "rss_before_build_gib="
-      << rss_before_build << '\n'
-      << "rss_after_build_gib="
-      << rss_after_build << '\n'
-      << "index_gib_rss_delta="
+      << "index_space_gib="
       << index_rss_delta << '\n'
-      << "input_edges_alloc_gib="
-      << input_edges_alloc_gib << '\n'
 
       << "connected_count="
       << reference.connected << '\n'
