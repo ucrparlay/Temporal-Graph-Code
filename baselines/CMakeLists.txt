@@ -1,8 +1,3 @@
-
-# ============================================================
-# AM-tree PC baselines (GCC 14, C++20, serial)
-# ============================================================
-
 set(AMTREE_CXX
     "/opt/rh/gcc-toolset-14/root/usr/bin/g++"
 )
@@ -56,3 +51,9 @@ foreach(model IN ITEMS timestamp interval)
 endforeach()
 
 add_executable(oec_pc oec_forest/oec_pc.cpp)
+
+add_executable(run_tglib_ea tglib/run_tglib_ea.cpp)
+target_link_libraries(run_tglib_ea gflags::gflags)
+target_include_directories(run_tglib_ea PRIVATE
+    "${PROJECT_SOURCE_DIR}/third_party/tglib/tglib_cpp/src"
+)

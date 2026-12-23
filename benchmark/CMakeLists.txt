@@ -50,10 +50,10 @@ target_link_libraries(run_benchmarks gflags::gflags)
 add_executable(run baselines/kairos/run.cpp)
 target_link_libraries(run gflags::gflags)
 
-add_executable(run_cc baselines/window-CC/run_cc.cpp)
+add_executable(run_cc run_cc.cpp)
 target_link_libraries(run_cc gflags::gflags)
 
-add_executable(run_scc baselines/window-CC/run_scc.cpp)
+add_executable(run_scc run_scc.cpp)
 target_link_libraries(run_scc gflags::gflags)
 
 add_executable(convert_to_bin baselines/window-CC/convert_undirect_to_bin.cpp)
@@ -84,8 +84,6 @@ target_link_libraries(run_pc gflags::gflags)
 add_executable(run_earliest_arrival run_earliest_arrival.cpp)
 target_link_libraries(run_earliest_arrival gflags::gflags)
 
-add_executable(run_tglib_ea run_tglib_ea.cpp)
-target_link_libraries(run_tglib_ea gflags::gflags)
-target_include_directories(run_tglib_ea PRIVATE
-    "${PROJECT_SOURCE_DIR}/third_party/tglib/tglib_cpp/src"
-)
+
+add_executable(run_ttc run_ttc.cpp)
+target_link_libraries(run_ttc gflags::gflags)

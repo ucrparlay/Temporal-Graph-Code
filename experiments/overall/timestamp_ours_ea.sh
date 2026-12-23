@@ -52,8 +52,6 @@ run_dataset() {
         return 1
     fi
 
-    # ReportTopKBfs prints the average per-source execution time.
-    # Multiply by the actual source count once; there is only one start time.
     local summary
     if ! summary="$(awk '
         $1 == "[temporal_ea]" && $2 == "graph_type=timestamp" {
@@ -89,7 +87,6 @@ run_dataset() {
     echo "[$idx/$total] Finished $name: $(sed -n 's/^\[total\] ea_s=//p' <<< "$summary") s -> $log_file"
 }
 
-# Same dataset order and enabled datasets as your interval script.
 run_dataset 1 8 "flickr-growth" "growth"
 run_dataset 2 8 "youtube-growth" "youtube"
 run_dataset 3 8 "stackoverflow" "stackoverflow"

@@ -4,7 +4,7 @@ set -euo pipefail
 : "${DATASET_DIR:?Please set DATASET_DIR first}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DATASET_DIR="$(realpath "$DATASET_DIR")"
-BIN="${BIN:-$SCRIPT_DIR/../../build/benchmark/run_tglib_ea}"
+BIN="${BIN:-$SCRIPT_DIR/../../build/baselines/run_tglib_ea}"
 LOG_DIR="${LOG_DIR:-$SCRIPT_DIR/log/timestamp_tglib_ea}"
 NUM_SOURCES="${NUM_SOURCES:-10}"
 ROUNDS="${ROUNDS:-3}"
@@ -30,7 +30,7 @@ run_dataset() {
         fi
     done
 
-    echo "[$idx/$total] Running $name (TGLib IncidentLists EA, $NUM_SOURCES sources)..."
+    echo "[$idx/$total] Running $name (TGLib OrderedEdgeList EA, $NUM_SOURCES sources)..."
     if ! "$BIN" \
         --graph_type=timestamp \
         --graph_name="$name" \

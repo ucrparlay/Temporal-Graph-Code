@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 # Scalability Benchmark
 # Outputs:
@@ -28,15 +27,21 @@ THREADS=(
 
 
 
+# Run only the two new workloads by default; uncomment older workloads
+# to benchmark them again. Existing raw.csv entries are preserved.
 APPS=(
-        timestamp_pc #timestamp_cc timestamp_scc timestamp_kcoreq
-        interval_pc_it 
-        #interval_pc_cpam interval_it
-         #interval_cpam
+    # timestamp_pc timestamp_cc timestamp_scc timestamp_kcoreq
+    timestamp_ea timestamp_ttc
+    # interval_pc_it interval_pc_cpam interval_it interval_cpam
 )
 
 ROUNDS=3
 WARMUP_ROUNDS=1
+
+EA_START_TIME="${EA_START_TIME:-0}"
+EA_BIDIRECTIONAL="${EA_BIDIRECTIONAL:-true}"
+TTC_ROUNDS="${TTC_ROUNDS:-1}"
+TTC_WARMUP_ROUNDS="${TTC_WARMUP_ROUNDS:-0}"
 
 CPAM_ROUNDS=1
 CPAM_WARMUP=0
@@ -277,6 +282,69 @@ parse_kcoreq() {
     fi
 }
 
+parse_ea() {
+    local file="$1" p="$2" dataset="$3" app="$4"
+    local output value n
+    # EA reports mean per-source time. Multiply by the actual source count.
+    if output="$(awk '
+        $1 == "[temporal_ea]" && $2 == "graph_type=timestamp" {
+            headers++
+            for (i=2; i<=NF; i++) {
+                split($i,a,"=")
+                if (a[1]=="num_sources") ns=a[2]+0
+            }
+        }
+        $1 == "[temporal_ea]" && $2 ~ /^avg_time_s=/ {
+            summaries++
+            split($2,a,"=")
+            if (a[2] !~ /^[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$/)
+                bad=1
+            avg=a[2]+0
+        }
+        END {
+            if (headers!=1 || summaries!=1 || ns<=0 || avg<=0 || bad) exit 2
+            printf "%.9f %d\n", avg*ns, ns
+        }
+    ' "$file")"; then
+        read -r value n <<< "$output"
+        record "$dataset" "$p" "$app" ea "$value" ok "$file"
+        echo "[parsed] sources=$n ea_s=$value" >> "$file"
+    else
+        record "$dataset" "$p" "$app" ea "" parse_error "$file"
+    fi
+}
+
+parse_ttc() {
+    local file="$1" p="$2" dataset="$3" app="$4"
+    local output value n
+    # TTC already reports the sum over delta queries, averaged across rounds.
+    if output="$(awk '
+        $1=="[total]" && $2 ~ /^ttc_s=/ {
+            times++
+            split($2,a,"=")
+            if (a[2] !~ /^[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$/)
+                bad=1
+            t=a[2]+0
+        }
+        $1=="[total]" && $2 ~ /^queries=/ {
+            counts++
+            split($2,a,"=")
+            if (a[2] !~ /^[0-9]+$/) bad=1
+            n=a[2]+0
+        }
+        END {
+            if (times!=1 || counts!=1 || n!=1 || t<=0 || bad) exit 2
+            printf "%.9f %d\n",t,n
+        }
+    ' "$file")"; then
+        read -r value n <<< "$output"
+        record "$dataset" "$p" "$app" ttc "$value" ok "$file"
+        echo "[parsed] queries=$n ttc_s=$value" >> "$file"
+    else
+        record "$dataset" "$p" "$app" ttc "" parse_error "$file"
+    fi
+}
+
 parse_interval_it() {
     local file="$1"
     local p="$2"
@@ -502,6 +570,40 @@ run_one() {
             fi
             ;;
 
+        timestamp_ea)
+            input="$dir/timestamp.bin"
+            b="$BIN_DIR/run_earliest_arrival"
+            args=(
+                --graph_type=timestamp
+                --graph_name="$name"
+                --input="$input"
+                --format=bin
+                --ea_start_time="$EA_START_TIME"
+                --sources_file="$dir/sources.txt"
+                --num_sources="$NUM_SOURCES"
+                --rounds="$ROUNDS"
+                --warmup_rounds="$WARMUP_ROUNDS"
+                --bidirectional="$EA_BIDIRECTIONAL"
+                --ea_check=false
+            )
+            ;;
+
+        timestamp_ttc)
+            input="$dir/timestamp.bin"
+            b="$BIN_DIR/run_ttc"
+            args=(
+                --graph_type=timestamp
+                --graph_name="$name"
+                --input="$input"
+                --format=bin
+                --ttc_query_file="$dir/ttc_query.txt"
+                --bidirectional=false
+                --rounds="$TTC_ROUNDS"
+                --warmup_rounds="$TTC_WARMUP_ROUNDS"
+                --ttc_check=false
+            )
+            ;;
+
         interval_pc_it|interval_pc_cpam|interval_it|interval_cpam)
             input="$dir/interval.bin"
             if [[ "$app" == interval_pc_* ]]; then
@@ -567,12 +669,29 @@ run_one() {
         return 3
     fi
 
-    if [[ "$app" == timestamp_* ]]; then
-        [[ -s "$dir/timestamp_query.txt" ]] || return 3
-    else
-        [[ -s "$dir/interval_query.txt" ]] || return 3
-        [[ -s "$dir/sources.txt" ]] || return 3
-    fi
+    case "$app" in
+        timestamp_ea)
+            [[ -s "$dir/sources.txt" ]] || return 3
+            ;;
+        timestamp_ttc)
+            [[ -s "$dir/ttc_query.txt" ]] || return 3
+            # Match the one-delta overall TTC/ETTC workload.
+            awk '
+                { for (i=1; i<=NF; i++) {
+                    if ($i !~ /^[0-9]+$/) bad=1
+                    n++
+                } }
+                END { exit (bad || n!=1) }
+            ' "$dir/ttc_query.txt" || return 3
+            ;;
+        timestamp_*)
+            [[ -s "$dir/timestamp_query.txt" ]] || return 3
+            ;;
+        interval_*)
+            [[ -s "$dir/interval_query.txt" ]] || return 3
+            [[ -s "$dir/sources.txt" ]] || return 3
+            ;;
+    esac
 
     if [[ "$app" == timestamp_kcoreq ]]; then
         [[ -s "$dir/kcore_k.txt" ]] || return 3
@@ -649,6 +768,12 @@ run_one() {
             ;;
         timestamp_kcoreq)
             parse_kcoreq "$log" "$p" "$dataset" "$app"
+            ;;
+        timestamp_ea)
+            parse_ea "$log" "$p" "$dataset" "$app"
+            ;;
+        timestamp_ttc)
+            parse_ttc "$log" "$p" "$dataset" "$app"
             ;;
         interval_it)
             parse_interval_it "$log" "$p" "$dataset" "$app"
@@ -745,9 +870,7 @@ PY
 
 # ---------------- MAIN ----------------
 
-total=$(
-    ((${#DATASETS[@]} * ${#APPS[@]} * ${#THREADS[@]}))
-)
+total=$((${#DATASETS[@]} * ${#APPS[@]} * ${#THREADS[@]}))
 
 step=0
 failures=0
