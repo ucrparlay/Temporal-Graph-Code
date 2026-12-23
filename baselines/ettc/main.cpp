@@ -12,8 +12,8 @@
 #include <string>
 #include <vector>
 
-#include "ETTC/Graph.h"
-#include "ETTC/t_triangle_counting.h"
+#include "include/Graph.h"
+#include "include/t_triangle_counting.h"
 
 using namespace std;
 using Clock = chrono::steady_clock;

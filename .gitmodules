@@ -1,36 +1,30 @@
 [submodule "third_party/parlaylib"]
 	path = third_party/parlaylib
-	url = git@github.com:cmuparlay/parlaylib.git
+	url = https://github.com/cmuparlay/parlaylib.git
 [submodule "third_party/gflags"]
 	path = third_party/gflags
-	url = git@github.com:gflags/gflags.git
+	url = https://github.com/gflags/gflags.git
 [submodule "third_party/PAM"]
 	path = third_party/PAM
-	url = git@github.com:cmuparlay/PAM.git
+	url = https://github.com/cmuparlay/PAM.git
 [submodule "third_party/googletest"]
 	path = third_party/googletest
-	url = git@github.com:google/googletest.git
+	url = https://github.com/google/googletest.git
 [submodule "third_party/AM-tree"]
 	path = third_party/AM-tree
-	url = git@github.com:ucrparlay/AM-tree.git
-[submodule "baselines/KTFC"]
-	path = baselines/KTFC
-	url = https://github.com/graphlab-whu/KTFC.git
-[submodule "baselines/MCTS-Project"]
-	path = baselines/MCTS-Project
-	url = https://github.com/graphlab-whu/MCTS-Project.git
+	url = https://github.com/ucrparlay/AM-tree.git
 [submodule "baselines/PASGAL"]
 	path = baselines/PASGAL
-	url = git@github.com:ucrparlay/PASGAL.git
+	url = https://github.com/ucrparlay/PASGAL.git
 [submodule "baselines/spannedCC"]
 	path = baselines/spannedCC
 	url = https://github.com/ForwardStar/spannedCC.git
 [submodule "baselines/spannedSCC"]
 	path = baselines/spannedSCC
 	url = https://github.com/ForwardStar/spannedSCC.git
-[submodule "third_party/external/CPAM"]
-	path = third_party/external/CPAM
-	url = https://github.com/ParAlg/CPAM.git
+[submodule "baselines/tgindex"]
+	path = baselines/tgindex
+	url = https://gitlab.com/tgpublic/tgindex.git
 [submodule "third_party/CPAM"]
 	path = third_party/CPAM
 	url = https://github.com/ParAlg/CPAM.git
@@ -40,3 +34,6 @@
 [submodule "third_party/oec_forest"]
 	path = third_party/oec_forest
 	url = https://github.com/Stress-Puppy/Historical-Connectivity-Query.git
+[submodule "third_party/tglib"]
+	path = third_party/tglib
+	url = https://gitlab.com/tgpublic/tglib.git

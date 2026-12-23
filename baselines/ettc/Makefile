@@ -1,4 +1,4 @@
-INCDIR =./ETTC
+INCDIR =./include
 CC = g++
 CFLAGS=-I$(INCDIR) -Wall -std=c++11 -g -O3
 

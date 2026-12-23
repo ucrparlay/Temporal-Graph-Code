@@ -451,7 +451,7 @@ inline void for_each_parallel(
     const std::vector<Predicate>& predicates,
     Visitor&& vis) const {
 
-  if (!predicates.empty() &&
+  if (predicates.size() == 1 &&
       predicates[0].kind() == PredicateKind::kCover) {
 
     for_each_cover_parallel(

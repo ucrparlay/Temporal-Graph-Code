@@ -1,4 +1,4 @@
-#include "ETTC/t_triangle_counting.h"
+#include "include/t_triangle_counting.h"
 
 #include <algorithm>
 

@@ -299,7 +299,7 @@ class TemporalGraph {
       Visitor&& vis) const {
     if constexpr (detail::has_for_each<Container, Predicate, Edge>::value) {
       if constexpr (std::is_same_v<TemporalInfo, TimeInterval>) {
-        if (!predicates.empty() &&
+        if (predicates.size() == 1 &&
             predicates[0].kind() == PredicateKind::kCover) {
           container_.for_each_cover(
               u, static_cast<uintT>(predicates[0].ts()),

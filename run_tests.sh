@@ -1,27 +1,25 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-set -e # exit on first failure
+mode="${1:-}"
+case "$mode" in
+    ""|memcheck) ;;
+    *) echo "Usage: $0 [memcheck]" >&2; exit 2 ;;
+esac
 
-# run as `./run_tests.sh`          for default (clang)
-# run as `./run_tests.sh memcheck` for memcheck (use g++ for to -gdwarfv4)
-
-mkdir -p build
-cd build
-
-if [ "$1" == "memcheck" ]
-then
-    echo "using gcc"
-    CC=gcc CXX=g++ cmake ..
-else
-    echo "using clang"
-    CC=clang CXX=clang++ cmake ..
+if [[ "$mode" == "memcheck" ]] && ! command -v valgrind >/dev/null 2>&1; then
+    echo "Valgrind is required for memcheck." >&2
+    exit 1
 fi
 
-make all -j $(nproc)
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+build_dir="${BUILD_DIR:-$script_dir/build}"
 
-if [ "$1" == "memcheck" ]
-then
-    valgrind --leak-check=full ./tests/run_tests
+cmake -S "$script_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$build_dir" --parallel "${BUILD_JOBS:-4}"
+
+if [[ "$mode" == "memcheck" ]]; then
+    valgrind --leak-check=full --error-exitcode=1 "$build_dir/tests/run_tests"
 else
-    ./tests/run_tests
+    (cd "$build_dir" && ctest --output-on-failure)
 fi
