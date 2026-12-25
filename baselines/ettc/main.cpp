@@ -24,7 +24,6 @@ static double ElapsedSeconds(Clock::time_point start)
         Clock::now() - start).count();
 }
 
-// Enable with ETTC_DEBUG=1. No per-stage logging in normal benchmark runs.
 static void DebugStage(const char* stage)
 {
     const char* env = std::getenv("ETTC_DEBUG");
@@ -33,8 +32,6 @@ static void DebugStage(const char* stage)
     }
 }
 
-// Headerless timestamp.txt: one directed (u, v, t) record per line.
-// Both scans are included in load_s, not preprocessing_s.
 static TemporalGraph LoadCheckedTemporalGraph(const string& path)
 {
     ifstream in(path);
@@ -46,7 +43,6 @@ static TemporalGraph LoadCheckedTemporalGraph(const string& path)
     int64_t u = 0, v = 0;
     TemporalTime t = 0;
 
-    // Pass 1: determine n and m, validating every record.
     while (in >> ws, in.peek() != char_traits<char>::eof()) {
         if (!(in >> u >> v >> t))
             throw runtime_error("Invalid edge at record " + to_string(m + 1));
@@ -61,7 +57,6 @@ static TemporalGraph LoadCheckedTemporalGraph(const string& path)
     if (in.bad() || !in.eof() || m == 0)
         throw runtime_error("Empty or unreadable graph file");
 
-    // Pass 2: allocate exactly m records and load them.
     in.clear();
     in.seekg(0);
     if (!in) throw runtime_error("Cannot rewind graph file");
@@ -83,8 +78,6 @@ static TemporalGraph LoadCheckedTemporalGraph(const string& path)
     return graph;
 }
 
-// Remove only self-loops, in place. Preserve direction, timestamps,
-// and every non-self-loop temporal edge (including repeated edges).
 static VertexEdgeId RemoveSelfLoops(TemporalGraph& graph)
 {
     const VertexEdgeId old_m = graph.num_edges_;
@@ -129,9 +122,6 @@ int main(int argc, char* argv[])
 
         cout << fixed << setprecision(9);
 
-        // ==========================================
-        // Load queries.
-        // ==========================================
 
         ifstream query_input(query_file);
         if (!query_input) {
@@ -168,10 +158,6 @@ int main(int argc, char* argv[])
              << " bidirectional=false"
              << endl;
 
-        // ==========================================
-        // Load original graph.
-        // Disk I/O is excluded from preprocessing.
-        // ==========================================
 
         DebugStage("LoadCheckedTemporalGraph");
         auto start = Clock::now();
@@ -181,10 +167,6 @@ int main(int argc, char* argv[])
 
         const double load_s = ElapsedSeconds(start);
 
-        // ==========================================
-        // One-time preprocessing: remove self-loops.
-        // Count the filtering pass as preprocessing.
-        // ==========================================
 
         DebugStage("RemoveSelfLoops");
         start = Clock::now();
@@ -195,7 +177,6 @@ int main(int argc, char* argv[])
 
         const double filter_s = ElapsedSeconds(start);
 
-        // Keep logging outside the measured filtering interval.
         cout << "[ettc_input]"
              << " n=" << temporal_graph.num_vertices_
              << " original_edges=" << original_m
@@ -203,9 +184,6 @@ int main(int argc, char* argv[])
              << " removed_self_loops=" << removed_loops
              << endl;
 
-        // ==========================================
-        // One-time preprocessing: original ETTC.
-        // ==========================================
 
         start = Clock::now();
 
@@ -256,12 +234,10 @@ int main(int argc, char* argv[])
             highest_mult = max(highest_mult, r - l);
         }
 
-        // ETTC allocates temporary counting arrays of 64 * highest_mult.
         if (highest_mult > numeric_limits<VertexEdgeId>::max() / 64) {
             throw overflow_error("ETTC counting-array length overflow");
         }
 
-        // Release intermediate structures.
         DebugStage("free static_graph");
         static_graph.deleteGraph();
 
@@ -275,7 +251,6 @@ int main(int argc, char* argv[])
         DebugStage("free static_csr_graph");
         static_csr_graph.deleteGraph();
 
-        // Only the outgoing DAG is used by counting.
         DebugStage("free in_edge_dag");
         csr_dag.in_edge_dag_.deleteGraph();
 
@@ -292,11 +267,6 @@ int main(int argc, char* argv[])
              << " preprocessing_s=" << preprocessing_s
              << endl;
 
-        // ==========================================
-        // Persistent auxiliary index memory.
-        // Original temporal CSR and temporary arrays
-        // are excluded.
-        // ==========================================
 
         const uint64_t dag_edges =
             csr_dag.out_edge_dag_.num_edges_;
@@ -313,7 +283,6 @@ int main(int argc, char* argv[])
         const uint64_t mult_neighbors_bytes =
             mult_edges * id_bytes;
 
-        // ETTC's extractMultGraph() allocates m+1 entries.
         const uint64_t mult_positions_bytes =
             (m + 1) * id_bytes;
 
@@ -334,7 +303,7 @@ int main(int argc, char* argv[])
              << " mult_positions_bytes=" << mult_positions_bytes
              << " timestamp_bytes=" << timestamp_bytes
              << " index_memory_bytes=" << index_memory_bytes
-             << " index_memory_gb=" << index_memory_bytes / 1e9
+             << " index_memory_gb=" << index_memory_bytes / (1024.0 * 1024.0 * 1024.0)
              << endl;
 
         cout << "[ettc_info]"
@@ -342,10 +311,6 @@ int main(int argc, char* argv[])
              << " degeneracy=" << csr_dag.out_edge_dag_.maxDegree()
              << " highest_mult=" << highest_mult
              << endl;
-
-        // ==========================================
-        // Warmup and measured rounds.
-        // ==========================================
 
         double measured_total_s = 0.0;
 
@@ -370,8 +335,6 @@ int main(int argc, char* argv[])
 
                 const double count_s = ElapsedSeconds(query_start);
 
-                // Read and save results before freeing counting buffers.
-                // This work is outside the measured query interval.
                 const auto static_triangles =
                     motif_counter.static_triangles_count_;
 
@@ -390,7 +353,6 @@ int main(int argc, char* argv[])
                         output_file.c_str());
                 }
 
-                // Include freeMemory() in query time, as before.
                 DebugStage("free motif counter");
                 const auto free_start = Clock::now();
                 motif_counter.freeMemory();
@@ -419,18 +381,11 @@ int main(int argc, char* argv[])
                  << endl;
         }
 
-        // ==========================================
-        // Final statistics.
-        // ==========================================
 
         const double query_total_s = measured_total_s / rounds;
 
         cout << "[total] ttc_s=" << query_total_s << endl;
         cout << "[total] queries=" << deltas.size() << endl;
-
-        // ==========================================
-        // Release persistent structures.
-        // ==========================================
 
         DebugStage("free mult_graph");
         delete[] mult_graph.temporal_start_pos_;

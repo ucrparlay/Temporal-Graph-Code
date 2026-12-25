@@ -44,9 +44,6 @@ int main(int argc, char* argv[]) {
 
         std::cout << std::fixed << std::setprecision(9);
 
-        // Load the timestamp graph with the existing benchmark loader.
-        // Load time may include disk I/O; report it separately, not as
-        // TTC preprocessing time.
         const auto load_start = std::chrono::steady_clock::now();
 
         auto G = LoadTimestampGraph();
@@ -64,22 +61,14 @@ int main(int argc, char* argv[]) {
                   << " query_file=" << FLAGS_ttc_query_file
                   << std::endl;
 
-        // Independent reference check, outside timed benchmark.
-        // The reference is deliberately limited to small graphs.
         if (FLAGS_ttc_check) {
             CheckTemporalTriangleCountingAgainstReference(G, deltas);
         }
 
-        // The test header builds the TTC index once and measures only
-        // query execution in the timed rounds.
-        // Its reported preprocessing and index memory refer to the TTC
-        // auxiliary index. TS-CSR build/index metrics, if logged by the
-        // common loader, must be accounted for separately.
         const auto results =
             RunTimestampTemporalTriangleCountingBenchmark(
                 G, deltas, FLAGS_ttc_output_prefix);
 
-        // Reuse the measured answers. No extra full-graph TTC execution.
         if (!FLAGS_ttc_ettc_prefix.empty()) {
             CheckTemporalTriangleCountingAgainstETTC(
                 results, deltas, FLAGS_ttc_ettc_prefix);

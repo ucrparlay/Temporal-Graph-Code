@@ -209,7 +209,7 @@ int main(int argc, char** argv) {
           edge_memory_bytes +
           vertex_memory_bytes;
 
-      constexpr double GB = 1e9;
+      constexpr double GB =  1024.0 * 1024.0 * 1024.0;
 
       std::cout
           << std::fixed

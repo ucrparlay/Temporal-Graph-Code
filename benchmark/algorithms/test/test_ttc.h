@@ -93,9 +93,6 @@ inline TemporalTriangleCounts ReadETTCCounts(const std::string& path) {
     return result;
 }
 
-// The reference classifies motifs by canonically renaming the first
-// chronological edge's source to 0, its destination to 1, and the remaining
-// vertex to 2. It does not use the optimized kernel's orientation table.
 struct ReferenceEdge {
     uintV src, dst;
     Timestamp t;
@@ -123,10 +120,7 @@ inline size_t ReferenceMotif(const ReferenceEdge& a,
     throw std::logic_error("Invalid reference triangle motif");
 }
 
-}  // namespace temporal_ttc_test_detail
-
-// Reads a one-column delta file, such as ttc_query.txt.
-// Supports the current single-query workload and multiple queries.
+}  
 inline std::vector<int64_t> LoadTemporalTriangleQueries(
         const std::string& query_file) {
     std::ifstream in(query_file);
@@ -152,15 +146,6 @@ inline std::vector<int64_t> LoadTemporalTriangleQueries(
     return deltas;
 }
 
-// Fixed delta queries on one directed timestamp graph.
-// The driver must load the graph with bidirectional=false.
-//
-// graph_preprocessing_s and graph_index_memory_bytes are optional:
-// pass the TS-CSR build time / extra index memory if these are not already
-// reported separately by the driver. Do not include raw graph bytes or I/O.
-//
-// Uses the same FLAGS_warmup_rounds and FLAGS_rounds as existing benchmarks.
-// Returns the eight counts of each query from the first measured round.
 template <class Graph>
 std::vector<TemporalTriangleCounts>
 RunTimestampTemporalTriangleCountingBenchmark(
@@ -192,7 +177,6 @@ RunTimestampTemporalTriangleCountingBenchmark(
               << " mode=degree_oriented_sliding_window"
               << std::endl;
 
-    // Build the TTC-specific index once and reuse it for all deltas.
     const auto build_start = Clock::now();
     TemporalTriangleIndex index(G);
     const double ttc_preprocessing_s = ElapsedSeconds(build_start);
@@ -220,7 +204,7 @@ RunTimestampTemporalTriangleCountingBenchmark(
               << " graph_index_memory_bytes=" << graph_index_memory_bytes
               << " ttc_index_memory_bytes=" << ttc_index_bytes
               << " index_memory_bytes=" << index_memory_bytes
-              << " index_memory_gb=" << index_memory_bytes / 1e9
+              << " index_memory_gb=" << index_memory_bytes /  (1024.0 * 1024.0 * 1024.0)
               << std::endl;
 
     std::cout << "[temporal_ttc_info]"
@@ -248,7 +232,6 @@ RunTimestampTemporalTriangleCountingBenchmark(
 
             round_s += query_s;
 
-            // Checks, total computation, logs and output are not timed.
             if (r == 0) {
                 results[q] = result;
                 if (!output_prefix.empty()) {
@@ -285,7 +268,6 @@ RunTimestampTemporalTriangleCountingBenchmark(
     return results;
 }
 
-// Convenience overload for the current one-delta experiment.
 template <class Graph>
 std::vector<TemporalTriangleCounts>
 RunTimestampTemporalTriangleCountingBenchmark(
@@ -299,10 +281,6 @@ RunTimestampTemporalTriangleCountingBenchmark(
         graph_preprocessing_s, graph_index_memory_bytes);
 }
 
-// Independent serial brute-force reference for small graphs only.
-// Enumerates each vertex triple, each combination of directed temporal
-// edges, and all six non-strict chronological orders. For simultaneous
-// directed cycles, ETTC's convention counts one M4 and one M8.
 template <class Graph>
 TemporalTriangleCounts TemporalTriangleCountingReference(
         const Graph& G,
@@ -402,14 +380,11 @@ TemporalTriangleCounts TemporalTriangleCountingReference(
     return result;
 }
 
-// Small-graph correctness check. Reuses the same optimized index across
-// delta queries; the independent reference only reads raw G.get_edges().
 template <class Graph>
 void CheckTemporalTriangleCountingAgainstReference(
         const Graph& G, const std::vector<int64_t>& deltas) {
     if (deltas.empty()) throw std::runtime_error("Empty TTC check queries");
 
-    // Check the vertex limit before constructing a large index.
     if (static_cast<size_t>(G.num_vertices()) > 256)
         throw std::runtime_error("TTC reference check is limited to 256 vertices");
 
@@ -437,9 +412,6 @@ void CheckTemporalTriangleCountingAgainstReference(
     CheckTemporalTriangleCountingAgainstReference(G, std::vector<int64_t>{delta});
 }
 
-// Large-graph correctness check from the already measured results.
-// Consumes ETTC files <ettc_prefix>_0.txt, <ettc_prefix>_1.txt, ... in the
-// SAME query order. Does not run TTC again. ETTC files contain motifs only.
 inline void CheckTemporalTriangleCountingAgainstETTC(
         const std::vector<TemporalTriangleCounts>& actual,
         const std::vector<int64_t>& deltas,
