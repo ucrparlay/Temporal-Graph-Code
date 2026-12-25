@@ -15,10 +15,6 @@ struct CCResult {
   int iterations;
 };
 
-// ----------------------- helpers -----------------------
-
-// Number of components + size of the largest, from a final labelling where
-// vertices in the same component share a label.
 inline std::pair<size_t, size_t> CountComponents(
     const parlay::sequence<uintV>& ids) {
   if (ids.empty()) return {0, 0};
@@ -31,23 +27,10 @@ inline std::pair<size_t, size_t> CountComponents(
   return {comp_count.size(), largest};
 }
 
-// Afforest (Sutton, Ben-Nun, Barak, IPDPS'18 / GAP-style): a lock-free
-// union-find connected-components algorithm.
-//   1. "Sample" link a few neighbours per vertex (NEIGHBOR_ROUNDS) -> a forest
-//      that, after compression, collapses the giant component into one tree;
-//   2. find the most frequent label by sampling -> the giant component `c`;
-//   3. "Finalize" by linking the *remaining* neighbours of every vertex NOT in
-//      `c` (every cross edge is seen from its non-`c` endpoint, so skipping
-//      `c`'s adjacency is exact and avoids re-scanning the dense core).
-// The graph is symmetrized (bidirectional=true) so a single neighbour list
-// serves both directions. Result is the exact connected-components partition,
-// identical to label propagation; only the label values differ.
-
 namespace afforest {
 
 constexpr int NEIGHBOR_ROUNDS = 2;
 
-// Path-halving find of v's current root in the union-find forest `comp`.
 inline uintV find_compress(uintV v, parlay::sequence<uintV>& comp) {
   while (comp[v] != comp[comp[v]]) {
     comp[v] = comp[comp[v]];
@@ -56,13 +39,13 @@ inline uintV find_compress(uintV v, parlay::sequence<uintV>& comp) {
   return comp[v];
 }
 
-// Lock-free hook of the trees containing u and v (GAP's Link).
+
 inline void link(uintV u, uintV v, parlay::sequence<uintV>& comp) {
   uintV p1 = comp[u];
   uintV p2 = comp[v];
   while (p1 != p2) {
     uintV high = p1 > p2 ? p1 : p2;
-    uintV low = (p1 == high) ? p2 : p1;  // the other (no overflow)
+    uintV low = (p1 == high) ? p2 : p1;
     uintV p_high = comp[high];
     if (p_high == low) break;
     if (p_high == high &&
@@ -74,12 +57,6 @@ inline void link(uintV u, uintV v, parlay::sequence<uintV>& comp) {
   }
 }
 
-// Compress every vertex's pointer to its component ROOT. Must be called in a
-// link-free phase (no concurrent link()). The per-vertex `while` loop iterates
-// to the root (not a single halving pass): it stops only when comp[v] is a root
-// (comp[v]==comp[comp[v]] holds only at a self-pointing root, since link keeps
-// parent<child so the forest is acyclic). After this, distinct comp[] values
-// equal the number of connected components exactly.
 inline void compress_all(parlay::sequence<uintV>& comp, uintV n) {
   parlay::parallel_for(0, n, [&](size_t i) {
     uintV v = (uintV)i;
@@ -87,7 +64,6 @@ inline void compress_all(parlay::sequence<uintV>& comp, uintV n) {
   });
 }
 
-// Approximate mode of comp[] from a fixed sample (the giant component).
 inline uintV sample_frequent(const parlay::sequence<uintV>& comp, uintV n) {
   constexpr int kSamples = 1024;
   std::unordered_map<uintV, int> counts;
@@ -107,7 +83,7 @@ inline uintV sample_frequent(const parlay::sequence<uintV>& comp, uintV n) {
   return best;
 }
 
-}  // namespace afforest
+} 
 
 template <class GraphT, class EdgeT, class PredT>
 CCResult old_TemporalCC(const GraphT& G, const std::vector<PredT>& preds) {
@@ -163,7 +139,6 @@ CCResult TemporalCC(const GraphT& G, const std::vector<PredT>& preds) {
 
   afforest::compress_all(comp, n);
 
-  // Statistics are computed outside the timed algorithm.
   return {std::move(comp), 0, 0, 1};
 }
 
@@ -248,7 +223,7 @@ CCResult TemporalCC_ligra(
                 __ATOMIC_RELAXED,
                 __ATOMIC_RELAXED)) {
 
-          return origID == prevIDs[d];
+          return cur == prevIDs[d];
         }
 
       }
@@ -292,7 +267,6 @@ CCResult TemporalCC_ligra(
   };
 }
 
-// ----------------------- static CC: Afforest -----------------------
 
 inline CCResult StaticCC_Afforest(const StaticGraph& SG) {
   const uintV n = SG.num_vertices();
@@ -300,7 +274,6 @@ inline CCResult StaticCC_Afforest(const StaticGraph& SG) {
 
   auto comp = parlay::tabulate<uintV>(n, [](size_t i) { return (uintV)i; });
 
-  // 1. sample rounds: link the r-th neighbour of every vertex, then compress.
   for (int r = 0; r < afforest::NEIGHBOR_ROUNDS; ++r) {
     parlay::parallel_for(0, n, [&](size_t i) {
       uintV u = (uintV)i;
@@ -311,12 +284,8 @@ inline CCResult StaticCC_Afforest(const StaticGraph& SG) {
     afforest::compress_all(comp, n);
   }
 
-  // 2. the giant component (skip its adjacency in the finalize pass). Sampled
-  // right after the sample-loop's final compress_all, so comp[] is fully rooted
-  // and `c` is guaranteed to be a real root (the skip test compares roots).
   uintV c = afforest::sample_frequent(comp, n);
 
-  // 3. finalize: link the remaining neighbours of every non-giant vertex.
   parlay::parallel_for(0, n, [&](size_t i) {
     uintV u = (uintV)i;
     if (comp[u] == c) return;
@@ -329,12 +298,12 @@ inline CCResult StaticCC_Afforest(const StaticGraph& SG) {
   afforest::compress_all(comp, n);
 
   auto [num_components, largest] = CountComponents(comp);
-  // Afforest is not iterative; report the number of structural passes.
+
   return {std::move(comp), num_components, largest,
           afforest::NEIGHBOR_ROUNDS + 1};
 }
 
-// Original min-label propagation (kept for A/B verification and as a fallback).
+
 inline CCResult StaticCC_LabelProp(const StaticGraph& SG) {
   uintV n = SG.num_vertices();
 
@@ -379,21 +348,9 @@ inline CCResult StaticCC_Ligra(
     constexpr uintV INVALID =
         std::numeric_limits<uintV>::max();
 
-    // Use a per-vertex inner parallel edge traversal, closer to the
-    // TemporalEdgeMap API (exact scheduling still depends on TGraph).
     constexpr size_t kEdgeGrain = 1000;
 
-    // --------------------------------------------------------
-    // Hybrid switching threshold.
-    //
-    // When provided by the benchmark, use G.num_edges()
-    // to match TemporalEdgeMap's threshold.
-    //
-    // Fallback: calculate static graph edge count.
-    // --------------------------------------------------------
-
     if (threshold_graph_edges == 0) {
-        // Static CSR already knows its number of edges.
         threshold_graph_edges = SG.edges.size();
     }
 
@@ -402,9 +359,6 @@ inline CCResult StaticCC_Ligra(
             ? threshold_graph_edges / 20
             : 1;
 
-    // --------------------------------------------------------
-    // Initialize component labels.
-    // --------------------------------------------------------
 
     auto comp = parlay::tabulate<uintV>(
         static_cast<size_t>(n),
@@ -416,7 +370,6 @@ inline CCResult StaticCC_Ligra(
         parlay::sequence<uintV>(
             static_cast<size_t>(n));
 
-    // Same initial dense frontier as Temporal CC.
     auto initial_dense =
         parlay::sequence<uint8_t>(
             static_cast<size_t>(n),
@@ -427,10 +380,6 @@ inline CCResult StaticCC_Ligra(
             n,
             std::move(initial_dense));
 
-    // --------------------------------------------------------
-    // Atomic update:
-    // Match TemporalCC_ligra::CC_F::updateAtomic.
-    // --------------------------------------------------------
 
     auto update_atomic =
         [&](uintV s, uintV d) -> bool {
@@ -460,30 +409,19 @@ inline CCResult StaticCC_Ligra(
                     __ATOMIC_RELAXED,
                     __ATOMIC_RELAXED)) {
 
-                return origID == prev_comp[d];
+                return cur == prev_comp[d];
             }
         }
     };
-
-    // --------------------------------------------------------
-    // Main CC iteration.
-    // --------------------------------------------------------
-
     size_t rounds = 0;
 
     while (!frontier.isEmpty()) {
         ++rounds;
 
-        // TemporalCC_ligra also converts frontier
-        // to sparse before updating prev_comp.
         frontier.toSparse();
 
         const size_t m =
             frontier.numNonzeros();
-
-        // ----------------------------------------------------
-        // Snapshot previous labels for active vertices.
-        // ----------------------------------------------------
 
         parlay::parallel_for(
             0,
@@ -497,10 +435,7 @@ inline CCResult StaticCC_Ligra(
                         __ATOMIC_RELAXED);
             });
 
-        // ----------------------------------------------------
-        // Compute frontier degrees.
-        // ----------------------------------------------------
-
+  
         auto degrees =
             parlay::sequence<size_t>(m);
 
@@ -518,13 +453,8 @@ inline CCResult StaticCC_Ligra(
         const size_t out_degrees =
             parlay::reduce(degrees);
 
-        // Same switching formula as TemporalEdgeMap.
         const bool is_dense =
             (sparsity_threshold < m + out_degrees);
-
-        // ====================================================
-        // Dense mode
-        // ====================================================
 
         if (is_dense) {
 
@@ -535,8 +465,6 @@ inline CCResult StaticCC_Ligra(
                     static_cast<size_t>(n),
                     uint8_t{0});
 
-            // Dense-forward:
-            // scan vertices, process active vertices only.
             parlay::parallel_for(
                 0,
                 static_cast<size_t>(n),
@@ -565,9 +493,6 @@ inline CCResult StaticCC_Ligra(
                         const uintV v = nbrs[j];
 
                         if (update_atomic(u, v)) {
-
-                            // Atomic bitmap write:
-                            // multiple threads may update v.
                             __atomic_store_n(
                                 &next[v],
                                 uint8_t{1},
@@ -586,9 +511,6 @@ inline CCResult StaticCC_Ligra(
 
         } else {
 
-            // =================================================
-            // Sparse mode
-            // =================================================
 
             // Prefix sum of frontier degrees.
             auto scan_result =
@@ -678,7 +600,7 @@ inline CCResult StaticCC_Ligra_Kernel(
         threshold_graph_edges);
 }
 
-// Full interface: kernel + component statistics.
+
 inline CCResult StaticCC(const StaticGraph& SG) {
     auto result = StaticCC_Ligra_Kernel(SG);
     FillCCStats(result);
