@@ -12,7 +12,7 @@ triangle counting.
 | [`include/`](include/) | Graph representations, temporal predicates, and graph APIs |
 | [`benchmark/`](benchmark/) | Algorithms, benchmark drivers, and correctness checks |
 | [`baselines/`](baselines/), [`third_party/`](third_party/) | Baseline implementations, adapters, and dependencies |
-| [`datasets/`](datasets/), [`tools/`](tools/) | Dataset preparation and format conversion |
+| [`datasets/`](datasets/) | Dataset preparation, format conversion, and query generation |
 | [`experiments/`](experiments/) | Overall comparisons, scalability, and sensitivity experiments |
 | [`tests/`](tests/) | Unit and regression tests |
 

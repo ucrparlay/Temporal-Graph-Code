@@ -48,10 +48,6 @@ add_link_options(
 )
 
 
-add_executable(bin2intervals tools/bin2intervals.cpp)
-target_include_directories(bin2intervals PRIVATE ${CMAKE_SOURCE_DIR}/include)
-target_link_libraries(bin2intervals PRIVATE gflags)
-
 # Plain online baseline for the historical k-core query (PVLDB'21, Yu/Wen).
 # Reuses the benchmark IO (benchmark/algorithms/bench_common.h); the global
 # include_directories above already cover include/, benchmark/, and parlay.
