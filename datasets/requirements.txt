@@ -1,3 +1,5 @@
 gdown
 huggingface_hub
 hf_xet
+numpy
+pandas
