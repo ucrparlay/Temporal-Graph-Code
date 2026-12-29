@@ -31,7 +31,7 @@ DEFINE_int64(ea_start_time, 0,
              "Fixed starting time.");
 
 #include "algorithms/test/test_bfs.h"
-#include "baselines/kairos/load_source.h"
+#include "algorithms/load_source.h"
 #include "algorithms/algo/earliest_arrival.h"
 
 using TGLibGraph =
@@ -172,8 +172,6 @@ int main(int argc, char** argv) {
 
         const auto preprocessing_start = Clock::now();
 
-        // OrderedEdgeList requires globally sorted edges.
-        // Sorting is included in preprocessing time.
         std::sort(edge_list.begin(), edge_list.end());
 
         const tglib::TimeInterval graph_interval{
@@ -197,12 +195,10 @@ int main(int argc, char** argv) {
             "TGLib graph size mismatch");
       }
 
-      // Base graph memory, not auxiliary index memory.
       const uint64_t edge_memory_bytes =
           static_cast<uint64_t>(m) *
           sizeof(tglib::TemporalEdge);
 
-      // OrderedEdgeList does not store a TGNode array.
       constexpr uint64_t vertex_memory_bytes = 0;
 
       const uint64_t graph_memory_est_bytes =

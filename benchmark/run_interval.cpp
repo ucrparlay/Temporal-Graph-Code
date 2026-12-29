@@ -2,7 +2,7 @@
 #include "algorithms/algo/filter.h"
 #include "algorithms/test/test_kcore.h"
 #include "algorithms/test/test_cc.h"
-#include "baselines/kairos/load_source.h"
+#include "algorithms/load_source.h"
 #include <fstream>
 #include <sstream>
 #include <stdexcept>

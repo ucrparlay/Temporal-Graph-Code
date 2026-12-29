@@ -1,1 +1,0 @@
-tr ',' '\n' < top100vtx_outdeg.txt > source.txt

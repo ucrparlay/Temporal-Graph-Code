@@ -3,7 +3,7 @@
 #include "algorithms/algo/filter.h"
 #include "algorithms/test/test_kcore.h"
 #include "algorithms/test/test_cc.h"
-#include "baselines/kairos/load_source.h"
+#include "algorithms/load_source.h"
 
 #include <cstdlib>
 #include <exception>
@@ -13,10 +13,6 @@
 DEFINE_string(graph_name, "graph",
               "Logical graph name printed in output.");
 
-
-// ============================================================
-// Report index size
-// ============================================================
 
 template <class Graph>
 void ReportIndexSize(const Graph& G,
@@ -55,17 +51,10 @@ void ReportIndexSize(const Graph& G,
         << "\n";
 }
 
-// ============================================================
-// Main
-// ============================================================
-
 int main(int argc, char** argv) {
 
     gflags::ParseCommandLineFlags(&argc, &argv, true);
 
-    // --------------------------------------------------------
-    // Timestamp graph: CSR
-    // --------------------------------------------------------
 
     if (FLAGS_graph_type == "timestamp") {
 
@@ -87,10 +76,6 @@ int main(int argc, char** argv) {
 
         return EXIT_SUCCESS;
     }
-
-    // --------------------------------------------------------
-    // Interval graph
-    // --------------------------------------------------------
 
     if (FLAGS_graph_type == "interval") {
 

@@ -47,7 +47,7 @@ target_link_libraries(temporal_pagerank gflags::gflags)
 add_executable(run_benchmarks run_benchmarks.cpp)
 target_link_libraries(run_benchmarks gflags::gflags)
 
-add_executable(run baselines/kairos/run.cpp)
+add_executable(run run_interval.cpp)
 target_link_libraries(run gflags::gflags)
 
 add_executable(run_cc run_cc.cpp)
@@ -55,20 +55,6 @@ target_link_libraries(run_cc gflags::gflags)
 
 add_executable(run_scc run_scc.cpp)
 target_link_libraries(run_scc gflags::gflags)
-
-add_executable(convert_to_bin baselines/window-CC/convert_undirect_to_bin.cpp)
-target_link_libraries(convert_to_bin gflags::gflags)
-
-
-add_executable(convert_to_bin_direct baselines/window-CC/convert_direct_to_bin.cpp)
-target_link_libraries(convert_to_bin_direct gflags::gflags)
-
-add_executable(convert_to_month baselines/window-CC/convert_to_month.cpp)
-target_link_libraries(convert_to_month gflags::gflags)
-
-
-add_executable(bin2timestamp baselines/window-CC/bin2timestamp.cpp)
-target_link_libraries(bin2timestamp gflags::gflags)
 
 
 add_executable(run_kcore_query run_kcore_query.cpp)

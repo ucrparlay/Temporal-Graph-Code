@@ -13,8 +13,6 @@ using namespace std;
 
 DEFINE_string(dataset, "/data/xding9001/temporal/wiki-talk-temporal.txt", "Path to the dataset file");
 DEFINE_string(problem, "bfs", "Problem to solve: bfs, connectivity");
-//DEFINE_int32(rounds, 5, "Number of rounds to run");
-//DEFINE_uint32(source, 2, "Source vertex for BFS");
 
 int main(int argc, char** argv) {
   gflags::ParseCommandLineFlags(&argc, &argv, true);

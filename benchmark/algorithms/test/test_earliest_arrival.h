@@ -13,8 +13,8 @@
 #include <vector>
 
 #include "algorithms/algo/earliest_arrival.h"
-#include "algorithms/test/test_bfs.h"  // PickSources, RunBfsAcrossSources, ReportTopKBfs.
-#include "baselines/kairos/load_source.h"  // Include only here; header lacks guard.
+#include "algorithms/test/test_bfs.h" 
+#include "algorithms/load_source.h" 
 
 template <class Graph>
 std::vector<uintV> SelectEarliestArrivalSources(const Graph& G) {
@@ -23,7 +23,6 @@ std::vector<uintV> SelectEarliestArrivalSources(const Graph& G) {
       : LoadSourcesFromFile(FLAGS_sources_file, FLAGS_num_sources);
 }
 
-// Fixed departure time, one run for each source (with BFS warmups/rounds).
 template <class Graph>
 void RunTimestampTemporalEarliestArrivalBenchmark(
     const Graph& G, const std::vector<uintV>& sources, int64_t start_time) {
@@ -45,8 +44,6 @@ void RunTimestampTemporalEarliestArrivalBenchmark(
   ReportTopKBfs("[temporal_ea]", results, FLAGS_top_sources);
 }
 
-// Independent serial temporal label-setting reference. Uses raw get_edges(),
-// not the optimized GreaterThanOrEqual path, to catch predicate bugs.
 template <class Graph>
 std::vector<int64_t> EarliestArrivalReference(const Graph& G, uintV source,
                                               int64_t start_time) {
