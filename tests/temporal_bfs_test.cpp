@@ -4,7 +4,7 @@
 
 #include <vector>
 
-#include "interval_tree.h"
+#include "containers/interval_tree.h"
 #include "temporal_graph.h"
 
 namespace {
@@ -14,9 +14,6 @@ using Graph = TemporalGraph<Weight, TimeInterval, IntervalTreeContainer<Weight>>
 using Edge = typename Graph::Edge;
 using Predicate = typename Graph::Predicate;
 
-// -----------------------------------------------------------------------------
-// Helper predicates
-// -----------------------------------------------------------------------------
 struct PredTrue {
   bool operator()(const Edge&) const { return true; }
 };
@@ -29,16 +26,10 @@ struct PredNotToV2 {
   bool operator()(const Edge& e) const { return e.v != 2; }
 };
 
-// -----------------------------------------------------------------------------
-// Helper: make interval edge
-// -----------------------------------------------------------------------------
 Edge MakeEdge(uintV u, uintV v, Weight w, uintT st, uintT ed) {
   return Edge{u, v, w, {st, ed}};
 }
 
-// -----------------------------------------------------------------------------
-// Exact copies of benchmark logic, but placed in test TU
-// -----------------------------------------------------------------------------
 template <typename PredFn>
 size_t OnlineBFS_Tree_ForTest(uintV source, const Graph& G, uintT t,
                               PredFn pred_fun) {

@@ -4,7 +4,7 @@
 #add_executable(interval_graph_bfs tools/interval_graph_bfs.cpp)
 #target_link_libraries(interval_graph_bfs gflags::gflags)
 
-add_executable(benchmark benchmark.cpp)
+add_executable(benchmark drivers/benchmark.cpp)
 target_link_libraries(benchmark gflags::gflags)
 
 add_executable(temporal_kcore_hb algorithms/temporal/temporal_kcore_hb.cpp)
@@ -44,32 +44,32 @@ target_link_libraries(temporal_kcore gflags::gflags)
 add_executable(temporal_pagerank algorithms/temporal/temporal_pagerank.cpp)
 target_link_libraries(temporal_pagerank gflags::gflags)
 
-add_executable(run_benchmarks run_benchmarks.cpp)
+add_executable(run_benchmarks drivers/run_benchmarks.cpp)
 target_link_libraries(run_benchmarks gflags::gflags)
 
-add_executable(run run_interval.cpp)
+add_executable(run drivers/run_interval.cpp)
 target_link_libraries(run gflags::gflags)
 
-add_executable(run_cc run_cc.cpp)
+add_executable(run_cc drivers/run_cc.cpp)
 target_link_libraries(run_cc gflags::gflags)
 
-add_executable(run_scc run_scc.cpp)
+add_executable(run_scc drivers/run_scc.cpp)
 target_link_libraries(run_scc gflags::gflags)
 
 
-add_executable(run_kcore_query run_kcore_query.cpp)
+add_executable(run_kcore_query drivers/run_kcore_query.cpp)
 target_link_libraries(run_kcore_query gflags::gflags)
 
 
-add_executable(index_size index_size_ours.cpp)
+add_executable(index_size drivers/index_size_ours.cpp)
 target_link_libraries(index_size gflags::gflags)
 
-add_executable(run_pc run_pc.cpp)
+add_executable(run_pc drivers/run_pc.cpp)
 target_link_libraries(run_pc gflags::gflags)
 
-add_executable(run_earliest_arrival run_earliest_arrival.cpp)
+add_executable(run_earliest_arrival drivers/run_earliest_arrival.cpp)
 target_link_libraries(run_earliest_arrival gflags::gflags)
 
 
-add_executable(run_ttc run_ttc.cpp)
+add_executable(run_ttc drivers/run_ttc.cpp)
 target_link_libraries(run_ttc gflags::gflags)

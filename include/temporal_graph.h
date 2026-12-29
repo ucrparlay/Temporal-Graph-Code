@@ -9,9 +9,9 @@
 #include <utility>
 #include <vector>
 
-#include "csr.h"
-#include "interval_tree.h"
-#include "blocked_cpam_container.h"
+#include "containers/csr.h"
+#include "containers/interval_tree.h"
+#include "containers/blocked_cpam_container.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
 #include "predicate.h"

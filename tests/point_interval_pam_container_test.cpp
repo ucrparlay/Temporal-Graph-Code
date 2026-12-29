@@ -1,4 +1,4 @@
-#include "point_interval_pam_container.h"
+#include "temp/point_interval_pam_container.h"
 
 #include <gtest/gtest.h>
 
