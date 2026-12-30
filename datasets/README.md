@@ -1,120 +1,196 @@
-# Dataset Preparation
+# ParTG
 
-This directory provides scripts for downloading and preparing the eight
-temporal graphs used in our experiments. Each script generates the graph
-representations and query workloads required by our framework and the
-corresponding baselines.
+ParTG is a general-purpose parallel framework for temporal graph analytics,
+implemented in C++20. It supports both timestamp-based and interval-based
+temporal graphs through a unified programming interface, with multiple
+underlying graph containers and flexible temporal predicates.
 
-The [`tools/`](tools/) directory contains shared utilities for graph format
-conversion, timestamp discretization, and query generation. These utilities
-are automatically invoked by the dataset preparation scripts.
+ParTG supports a range of temporal graph analytics, including:
 
-All commands below should be executed from the repository root.
+| Timestamp-based Graphs | Interval-based Graphs |
+| --- | --- |
+| Connected Components (CC) | Breadth-First Search (BFS) |
+| Strongly Connected Components (SCC) | Connected Components (CC) |
+| k-Core | k-Core |
+| Pairwise Connectivity (PC) | Pairwise Connectivity (PC) |
+| Earliest Arrival (EA) | |
+| Temporal Triangle Counting (TTC) | |
 
-## Requirements
+## Repository Layout
 
-Dataset preparation requires Bash, Python 3, g++ with C++17 support,
-wget, gzip, unzip, and standard Linux command-line utilities.
+| Directory | Description |
+| --- | --- |
+| [`include/`](include/) | Core temporal graph interfaces, temporal predicates, and graph operations |
+| [`include/containers/`](include/containers/) | Underlying graph containers, including CSR, interval trees, and CPAM |
+| [`include/utils/`](include/utils/) | Auxiliary data structures and utilities |
+| [`benchmark/algorithms/`](benchmark/algorithms/) | Graph algorithm implementations |
+| [`benchmark/drivers/`](benchmark/drivers/) | Benchmark drivers |
+| [`baselines/`](baselines/) | Baseline implementations and adapters |
+| [`third_party/`](third_party/) | Third-party libraries and dependencies |
+| [`datasets/`](datasets/) | Dataset preparation, format conversion, and query generation |
+| [`experiments/`](experiments/) | Scripts for reproducing the experiments |
 
-Install the required Python dependencies:
+## Build
+
+### Requirements
+
+- Linux
+- Git
+- GCC with C++20 support
+- CMake 3.18 or newer
+- Make or Ninja
+
+### Compilation
+
+Clone the repository and initialize its submodules:
 
 ```bash
-python3 -m pip install -r datasets/requirements.txt
+git clone --recurse-submodules https://github.com/ucrparlay/Temporal-Graph-Code.git
+cd Temporal-Graph-Code
 ```
 
-Set the directory for storing downloaded and generated datasets:
+If the repository has already been cloned, initialize its submodules using:
+
+```bash
+git submodule update --init --recursive
+```
+
+Configure and build the project from the repository root:
+
+```bash
+cmake -S . -B build \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_CXX_COMPILER="$(command -v g++)" \
+    -DAMTREE_CXX="$(command -v g++)"
+
+cmake --build build --parallel 4
+```
+
+The number of parallel compilation jobs can be adjusted according to
+the available hardware resources.
+
+The compiled benchmark executables are located in `build/benchmark/`.
+Additional compilation steps are required for some external baselines.
+
+## Programming Example
+
+The following example demonstrates how to construct a timestamp-based
+temporal graph and compute the out-degree of each vertex within a given
+time window using a temporal predicate and the parallel `vertex_map`
+interface.
+
+Save the following code as `example.cpp` in the repository root.
+
+```cpp
+#include "temporal_graph.h"
+#include <iostream>
+
+int main() {
+    using Graph = TemporalTimestampGraph<int>;
+    using Edge = Graph::Edge;
+    using Pred = Graph::Predicate;
+
+    // Edges: (source, destination, weight, timestamp)
+    parlay::sequence<Edge> edges = {
+        {0, 1, 1, 5},
+        {0, 2, 1, 15},
+        {0, 3, 1, 25},
+        {1, 3, 1, 15}
+    };
+
+    Graph graph(4, edges);
+
+    // Compute out-degrees in the time window [10, 20].
+    auto pred = Pred::Between(10, 20);
+    VertexSet vertices = {0, 1, 2, 3};
+
+    auto degrees = graph.vertex_map(vertices, [&](uintV u) {
+        return graph.num_neighbors(u, {pred});
+    });
+
+    for (auto degree : degrees) {
+        std::cout << degree << " ";
+    }
+    std::cout << "\n";
+}
+```
+
+Compile and run the example on an x86-64 Linux machine:
+
+```bash
+g++ -std=c++20 -O3 -pthread -mcx16 \
+    -Iinclude \
+    -Ithird_party/parlaylib/include \
+    -Ithird_party/PAM/include \
+    -Ithird_party/CPAM/include \
+    example.cpp -o build/partg_example
+
+./build/partg_example
+```
+
+Expected output:
+
+```text
+1 1 0 0
+```
+
+The temporal predicate selects only edges whose timestamps fall within
+the specified time window, and `vertex_map` computes the corresponding
+out-degrees in parallel.
+
+## Reproducing Experiments
+
+After building ParTG, follow the steps below to reproduce the experiments.
+
+### Step 1: Prepare Datasets
+
+Set the dataset directory:
 
 ```bash
 export DATASET_DIR=/path/to/datasets
 ```
 
-Ensure that the directory has sufficient storage for the original graphs,
-intermediate files, and generated graph representations.
+Follow the instructions in [`datasets/README.md`](datasets/README.md)
+to download the datasets, generate the required graph representations,
+and prepare the query workloads.
 
-## Preparing Datasets
+Dataset preparation may take several hours due to the large size of
+some graphs.
 
-The following table lists the supported datasets, their corresponding
-directory names, and download sources.
+### Step 2: Build Baselines
 
-| Dataset | Directory | Download Source |
-| --- | --- | --- |
-| Flickr-Growth | `growth` | GraphTide |
-| YouTube-Growth | `youtube` | GraphTide |
-| StackOverflow | `stackoverflow` | SNAP |
-| Reddit-Reply | `reddit` | Google Drive |
-| BTC-Stream | `btc-stream` | GraphTide |
-| Bitcoin | `bitcoin` | Google Drive |
-| Wikipedia | `wikipedia` | GraphTide |
-| Reference | `reference` | GraphTide |
+Some baseline executables are built together with ParTG through the
+main CMake configuration, while others require separate compilation.
 
-To prepare an individual dataset, run its corresponding preparation script.
-For example, to prepare Flickr-Growth:
+See the [`experiments/`](experiments/) directory for experiment-specific
+dependencies and baseline compilation instructions.
 
-```bash
-bash datasets/growth/prepare.sh
-```
+### Step 3: Run Experiments
 
-To prepare all eight datasets:
+The experimental scripts are organized into the following categories.
 
-```bash
-for dataset in growth youtube stackoverflow reddit \
-               btc-stream bitcoin wikipedia reference; do
-    bash "datasets/$dataset/prepare.sh" || break
-done
-```
-
-**Note:** Preparing all eight datasets may take several hours due to
-the large size of some graphs. The actual preparation time depends on
-network bandwidth, disk I/O performance, and available computational
-resources.
-
-Each script stores its outputs under `$DATASET_DIR/<dataset>/`.
-Most preparation steps skip existing output files, allowing interrupted
-preparation to resume. Remove incomplete or outdated outputs before
-regenerating them.
-
-## Generated Files
-
-Each prepared dataset contains the following main files.
-
-| File | Description |
+| Directory | Experiment |
 | --- | --- |
-| `timestamp.txt` | Timestamp-based graph in text format |
-| `timestamp.bin` | Timestamp-based graph in binary format |
-| `interval.txt` | Interval-based graph in text format |
-| `interval.bin` | Interval-based graph in binary format |
-| `timestamp_query.txt` | 20 time-window queries |
-| `interval_query.txt` | 20 point-in-time queries |
-| `sources.txt` | 10 source vertices for traversal algorithms |
-| `kcore_k.txt` | 10 k values for historical k-core queries |
-| `pc_pairs.txt` | 10,000 vertex pairs for pairwise connectivity queries |
-| `interval.txt.snap.ligra` | Directed graph input for Kairos |
-| `interval.txt.snap.ligra.symmetric` | Symmetric graph input for Kairos |
+| [`experiments/overall/`](experiments/overall/) | Overall performance comparisons |
+| [`experiments/compare_with_static/`](experiments/compare_with_static/) | Comparisons with static graph algorithms |
+| [`experiments/scalability/`](experiments/scalability/) | Parallel scalability |
+| [`experiments/sensitivity/`](experiments/sensitivity/) | Sensitivity analysis |
 
-The text graph formats contain one edge per line:
-
-- Timestamp-based graphs: `source destination timestamp`
-- Interval-based graphs: `source destination start_time end_time`
-
-The preparation scripts automatically compile the Kairos graph converter
-when necessary.
-
-## Sensitivity Experiments
-
-Additional interval graph variants are required for the sensitivity
-experiments on StackOverflow and BTC-Stream.
-
-After preparing the corresponding datasets, run:
+For example, to run the timestamp-based connected components benchmark:
 
 ```bash
-bash datasets/stackoverflow/generate_sensitivity_variants.sh
-bash datasets/btc-stream/generate_sensitivity_variants.sh
+cd experiments/overall
+bash timestamp_ours_cc.sh
 ```
 
-These scripts generate interval graph variants using ratios of
-0.1, 0.2, 0.4, and 0.8.
+Keep `DATASET_DIR` set throughout the experiments.
+Experiment results are written to the corresponding log directories.
 
-## Running Experiments
+## License
 
-After preparing the datasets, keep `DATASET_DIR` set and follow the
-instructions in the [experiments directory](../experiments/).
+Original code developed for this project is licensed under the
+[MIT License](LICENSE).
+
+Third-party code and materials, including vendored baselines, submodules,
+datasets, and papers, are excluded from this project's MIT license and
+remain subject to their respective copyright and license terms.
