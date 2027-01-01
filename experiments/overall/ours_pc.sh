@@ -27,8 +27,8 @@ PC_SAVE_ANSWERS="${PC_SAVE_ANSWERS:-1}"
 
 MODELS=(
     timestamp
- #   interval
-#    interval_cpam
+    interval
+    interval_cpam
 )
 
 # ============================================================

@@ -281,7 +281,7 @@ run_dataset() {
     bfs_extract="$(awk \
         -v e="$warm_extract" \
         -v n="$NUM_SOURCES" \
-        'BEGIN { printf "%.9f", e*n }')"
+        'BEGIN { printf "%.9f", e }')"
 
     cc_extract="$warm_extract"
     kcore_extract="$warm_extract"
@@ -295,7 +295,7 @@ run_dataset() {
     local kcore_algo
 
     if ! bfs_algo="$(calculate_algorithm_only \
-            "$bfs_total" "$warm_extract" "$NUM_SOURCES")" ||
+            "$bfs_total" "$warm_extract" 1)" ||
        ! cc_algo="$(calculate_algorithm_only \
             "$cc_total" "$warm_extract" 1)" ||
        ! kcore_algo="$(calculate_algorithm_only \

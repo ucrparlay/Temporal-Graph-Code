@@ -81,7 +81,7 @@ run_dataset() {
 
             cc_total += min_extract + cc_time
             kcore_total += min_extract + kcore_time
-            bfs_total += min_extract + bfs_time
+            bfs_total += min_extract + bfs_time*10
             extract_total += min_extract
             query_count++
         }
@@ -155,7 +155,7 @@ run_dataset() {
 
     local bfs_total cc_total kcore_total extract_total query_count
     read -r bfs_total cc_total kcore_total extract_total query_count <<< "$totals"
-    bfs_total=$(awk -v x="$bfs_total" 'BEGIN {printf "%.9f", x * 10}')
+    bfs_total=$(awk -v x="$bfs_total" 'BEGIN {printf "%.9f", x }')
 
     {
         echo
@@ -173,21 +173,21 @@ run_dataset() {
 
 
 
-#run_dataset 1 7  "flickr-growth"        "growth"
-#sleep 10
-#run_dataset 2 7  "youtube-growth"        "youtube"
-#sleep 10
-#run_dataset 3 7 "stackoverflow" "stackoverflow"
-#sleep 10
-#run_dataset 4 7 "reddit-reply"  "reddit"
-#sleep 10
-#run_dataset 5 7 "btc-stream"    "btc-stream"
-#sleep 10
-#run_dataset 6 7 "bitcoin"       "bitcoin"
-#sleep 10
-#run_dataset 7 7 "wikipedia"     "wikipedia"
+run_dataset 1 8  "flickr-growth"        "growth"
 sleep 10
-run_dataset 6 7 "reference"       "reference"
+run_dataset 2 8  "youtube-growth"        "youtube"
+sleep 10
+run_dataset 3 8 "stackoverflow" "stackoverflow"
+sleep 10
+run_dataset 4 8 "reddit-reply"  "reddit"
+sleep 10
+run_dataset 5 8 "btc-stream"    "btc-stream"
+sleep 10
+run_dataset 6 8 "bitcoin"       "bitcoin"
+sleep 10
+run_dataset 7 8 "wikipedia"     "wikipedia"
+sleep 10
+run_dataset 8 8 "reference"       "reference"
 
 
 echo "[Done] All datasets finished."
