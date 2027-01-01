@@ -21,7 +21,7 @@ ParTG supports a range of temporal graph analytics, including:
 | Directory | Description |
 | --- | --- |
 | [`include/`](include/) | Core temporal graph interfaces, temporal predicates, and graph operations |
-| [`include/containers/`](include/containers/) | Underlying graph containers, including CSR, interval trees, and CPAM |
+| [`include/containers/`](include/containers/) | Underlying graph containers, including timestamp-sorted CSR, flat blocked interval tree (`ParTG-IT`), and cover-and-filter CPAM (`ParTG-CPAM`) |
 | [`include/utils/`](include/utils/) | Auxiliary data structures and utilities |
 | [`benchmark/algorithms/`](benchmark/algorithms/) | Graph algorithm implementations |
 | [`benchmark/drivers/`](benchmark/drivers/) | Benchmark drivers |
@@ -29,6 +29,18 @@ ParTG supports a range of temporal graph analytics, including:
 | [`third_party/`](third_party/) | Third-party libraries and dependencies |
 | [`datasets/`](datasets/) | Dataset preparation, format conversion, and query generation |
 | [`experiments/`](experiments/) | Scripts for reproducing the experiments |
+
+### Temporal Containers
+
+ParTG provides three primary parallel containers under [`include/containers/`](include/containers/):
+
+| Container | Header | Graph Type | Description |
+| --- | --- | --- | --- |
+| `CSR` | [`csr.h`](include/containers/csr.h) | Timestamp | Timestamp-sorted CSR with binary-search range selection (`Before`, `After`, `Between`). |
+| `OptimizedIntervalTreeContainer` (**ParTG-IT**) | [`optimized_interval_tree.h`](include/containers/optimized_interval_tree.h) | Interval | Flat-array blocked interval tree (`B=256`, `B_tree=512`) with start-sorted low-degree slices and exponential-search parallel `Cover`/`Overlap` queries. Default for `--interval_container=interval_tree`. |
+| `CoverFilterCPAMContainer` (**ParTG-CPAM**) | [`cover_filter_cpam_container.h`](include/containers/cover_filter_cpam_container.h) | Interval | Cover-and-filter persistent nested CPAM (`K=32`, `IB=64`, `OB=16`) with zero-replay read-only `Cover` queries, fused disjoint batch updates, and single-pass CSR extraction. Default for `--interval_container=cpam` (tunable via `--cpam_target_k`, `--cpam_fixed_w`, `--cpam_store_dirty`). |
+
+Earlier baseline prototypes ([`interval_tree.h`](include/containers/interval_tree.h) and [`blocked_cpam_container.h`](include/containers/blocked_cpam_container.h)) are retained for reference.
 
 ## Build
 

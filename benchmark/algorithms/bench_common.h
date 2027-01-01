@@ -17,9 +17,10 @@
 #include "parlay/sequence.h"
 #include "temporal_graph.h"
 #include "utils/atomic.h"
-#include "temporal_graph.h"
 #include "containers/interval_tree.h"
+#include "containers/optimized_interval_tree.h"
 #include "containers/blocked_cpam_container.h"
+#include "containers/cover_filter_cpam_container.h"
 #include "utils/temporal_bfs_profile.h"
 
 // --------------- Common gflags ---------------
@@ -59,6 +60,13 @@ DEFINE_string(graph_type, "timestamp",
               "default is 'both'");
 DEFINE_string(interval_container, "interval_tree",
               "interval graph container: 'interval_tree' or 'cpam'");
+DEFINE_uint64(cpam_target_k, 32,
+              "Target checkpoint count K for CoverFilterCPAMContainer "
+              "(adaptive W = max(131072, ceil(2m/K))).");
+DEFINE_uint64(cpam_fixed_w, 0,
+              "If >0, override adaptive window size W for CoverFilterCPAMContainer.");
+DEFINE_bool(cpam_store_dirty, true,
+            "Store per-window modified-edge lists for single-pass CSR extraction in CPAM.");
 
 // --------------- Type aliases ---------------
 
@@ -67,9 +75,20 @@ using TGraph = TemporalTimestampGraph<Weight, CSR<Weight, Timestamp>>;
 using TEdge = TemporalEdge<Weight, Timestamp>;
 using Pred = TemporalPredicate<Timestamp, TEdge>;
 
-
-using IvGraph = TemporalGraph<Weight, TimeInterval, IntervalTreeContainer<Weight>>;
-using IvGraphCPAM =TemporalGraph<Weight,TimeInterval,CPAMContainer<Weight, TimeInterval>>;
+// Default interval-graph containers evaluated in the paper:
+//   - ParTG-IT   : OptimizedIntervalTreeContainer (flat-array blocked interval tree)
+//   - ParTG-CPAM : CoverFilterCPAMContainer (cover-and-filter persistent CPAM, K=32, IB=64, OB=16)
+// Legacy reference containers (IntervalTreeContainer, CPAMContainer) remain in
+// include/containers/{interval_tree,blocked_cpam_container}.h.
+using IvGraph =
+    TemporalGraph<Weight, TimeInterval, OptimizedIntervalTreeContainer<Weight>>;
+using IvGraphCPAM =
+    TemporalGraph<Weight, TimeInterval,
+                  CoverFilterCPAMContainer<Weight, TimeInterval, 64, 16>>;
+using IvGraphLegacyIT =
+    TemporalGraph<Weight, TimeInterval, IntervalTreeContainer<Weight>>;
+using IvGraphLegacyCPAM =
+    TemporalGraph<Weight, TimeInterval, CPAMContainer<Weight, TimeInterval>>;
 using IvEdge  = TemporalEdge<Weight, TimeInterval>;
 using IvPred  = TemporalPredicate<TimeInterval, IvEdge>;
 
@@ -470,6 +489,9 @@ inline Graph LoadIntervalGraphAs() {
     return LoadIntervalGraphAs<IvGraph>();
   }
   inline IvGraphCPAM LoadIntervalGraphCPAM() {
+    CFCPAMDefaults::W = FLAGS_cpam_fixed_w;
+    CFCPAMDefaults::target_k = FLAGS_cpam_target_k;
+    CFCPAMDefaults::store_dirty = FLAGS_cpam_store_dirty;
     return LoadIntervalGraphAs<IvGraphCPAM>();
   }
 // --------------- All vertices helper ---------------

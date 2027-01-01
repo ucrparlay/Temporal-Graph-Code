@@ -11,7 +11,9 @@
 
 #include "containers/csr.h"
 #include "containers/interval_tree.h"
+#include "containers/optimized_interval_tree.h"
 #include "containers/blocked_cpam_container.h"
+#include "containers/cover_filter_cpam_container.h"
 #include "parlay/primitives.h"
 #include "parlay/sequence.h"
 #include "predicate.h"
