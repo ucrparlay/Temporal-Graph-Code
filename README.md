@@ -5,6 +5,8 @@ implemented in C++20. It supports both timestamp-based and interval-based
 temporal graphs through a unified programming interface, with multiple
 underlying graph containers and flexible temporal predicates.
 
+> **Paper (Full Version):** The full version of our paper, *ParTG: A Unified Framework for Temporal Graph Analytics* (including Appendices A--C on ParTG-CPAM, parallel temporal triangle counting, and detailed comparison with Kairos), is available at [`ParTG_full.pdf`](ParTG_full.pdf).
+
 ParTG supports a range of temporal graph analytics, including:
 
 | Timestamp-based Graphs | Interval-based Graphs |
